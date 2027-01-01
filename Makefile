@@ -4,6 +4,18 @@ MAC_APP   := $(DERIVED)/Build/Products/Debug/Caffeinate.app
 .PHONY: generate test test-ios test-relay test-cloudflare check-release test-agent check-distribution build-mac build-ios run-mac open clean
 .PHONY: package-mac sign-mac check-signing notarize-mac resume-notarization check-archive test-packaging check-hardware preview-mac preview-ios-icons
 .PHONY: deploy-worker deploy-worker-dry-run
+.PHONY: version bump-build bump-patch bump-minor bump-major package-unsigned
+
+version:
+	python3 -IB scripts/version.py
+
+bump-build bump-patch bump-minor bump-major:
+	python3 -IB scripts/version.py --bump $(@:bump-%=%)
+
+package-unsigned: check-release
+	@tag=$$(python3 -IB scripts/version.py --tag) && \
+	build=$$(python3 -IB scripts/version.py --build) && \
+	python3 -IB scripts/package_unsigned.py --version "$${tag#v}" --build "$$build" --output dist/github
 
 generate:
 	xcodegen generate

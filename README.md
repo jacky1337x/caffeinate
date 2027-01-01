@@ -1,6 +1,6 @@
 # Caffeinate
 
-[![CI](https://github.com/jacky1337x/caffeinate/actions/workflows/ci.yml/badge.svg)](https://github.com/jacky1337x/caffeinate/actions/workflows/ci.yml) · [快速开始](#快速开始) · [自托管中继](Services/README.md) · [GPL-3.0](LICENSE)
+[![CI](https://github.com/jacky1337x/caffeinate/actions/workflows/ci.yml/badge.svg)](https://github.com/jacky1337x/caffeinate/actions/workflows/ci.yml) · [下载 Release](https://github.com/jacky1337x/caffeinate/releases/latest) · [快速开始](#快速开始) · [自托管中继](Services/README.md) · [GPL-3.0](LICENSE)
 
 Caffeinate 是面向 Mac 工作站的原生防休眠工具。Mac 端用 AppKit 和 SwiftUI 提供菜单栏与控制台，iPhone 端通过局域网、私有网络或指定中继建立端到端加密连接，查看状态、调整防休眠模式和请求锁屏。
 
@@ -15,7 +15,7 @@ Caffeinate 是面向 Mac 工作站的原生防休眠工具。Mac 端用 AppKit �
 | Mini Panel、Dashboard、虚拟屏和 iPhone | [交互规范](docs/UI_DESIGN.md) |
 | GUI 与外部 Agent 如何共享配置 | [配置规范](docs/CONFIGURATION.md) · [JSONC 示例](docs/examples/config.jsonc) · [示例 Schema](docs/examples/config.schema.json) |
 | 设备配对、通信与可选托管 | [设备 E2EE 协议](docs/E2EE_PROTOCOL.md) · [中继协议](docs/RELAY_PROTOCOL.md) · [Go 部署](Services/relay/README.md) · [Cloudflare 部署与提醒](Services/relay-cloudflare/README.md) |
-| Mac 本地归档与正式分发 | [打包、签名与公证](docs/MAC_RELEASE.md) |
+| 版本、安装与分发 | [GitHub 无签名版本](docs/RELEASES.md) · [Mac 打包、签名与公证](docs/MAC_RELEASE.md) |
 | 原始故障、下一项工作、验收方法 | [合盖故障记录](docs/CLAMSHELL_DIAGNOSIS.md) · [开发路线图](docs/ROADMAP.md) · [工程约定](AGENTS.md) |
 
 文档用 **现状、目标、提案、待验证** 区分实现进度。Mac 默认单进程运行，可选独立的用户级后台服务。应用支持 JSONC、本机命令、自动化规则、可选 MCP 接口、多块工作虚拟屏与布局编辑。可以部署 Go 中继或在自己的 Cloudflare 账号上运行 Worker，后者可选配 iPhone 失联提醒。内置的 `caff.o.ke` 只供持有中继令牌的内部测试用户使用。
@@ -145,7 +145,9 @@ Caffeinate/
 
 ### 持续集成
 
-[GitHub Actions](.github/workflows/ci.yml) 在向 `main` 推送、提交拉取请求和手动触发时运行。第一组任务检查共享包、Mac 逻辑、双端构建和本地打包。第二组运行 Go 和 Cloudflare 中继测试及 Swift 回环互通。CI 使用只读仓库权限，Mac 采用临时签名，iOS 关闭签名。CI 不使用开发者证书、推送密钥或线上中继凭据，也不执行部署、公证或 TestFlight 上传。
+[GitHub Actions](.github/workflows/ci.yml) 在向 `main` 推送、提交拉取请求、推送版本标签和手动触发时运行。第一组任务检查共享包、Mac 逻辑、双端构建和无签名打包。第二组运行 Go 和 Cloudflare 中继测试及 Swift 回环互通。两组测试均使用只读仓库权限。CI 不使用个人证书、推送密钥或线上中继凭据，也不执行部署、公证或 TestFlight 上传。
+
+仅推送与 [project.yml](project.yml) 一致的 `vX.Y.Z` 标签并通过两组检查后，独立发布任务才可写入 [GitHub Releases](https://github.com/jacky1337x/caffeinate/releases)。**下载的 Mac ZIP 和 iOS IPA 均无签名**，安装前请查看[校验、本机签名和版本管理说明](docs/RELEASES.md)。
 
 ### 常用命令
 

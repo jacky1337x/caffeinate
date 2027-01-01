@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -18,10 +19,23 @@ jobs:
     name: Swift, macOS and iOS Simulator
     runs-on: macos-26
     timeout-minutes: 25
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check project version and release history
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            python3 -IB scripts/version.py --check-tag "$GITHUB_REF_NAME"
+          else
+            python3 -IB scripts/version.py
+          fi
       - name: Prepare XcodeGen
         run: |
           xcodebuild -version
@@ -40,6 +54,25 @@ jobs:
         run: make check-release
       - name: Test packaging with temporary fixtures
         run: make test-packaging
+      - name: Package and verify unsigned Release builds
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          python3 -IB scripts/package_unsigned.py --version "$VERSION" --build "$BUILD" --output dist/github
+      - name: Stage the two archives and checksums
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-release
+          path: |
+            dist/github/*-macOS-arm64-unsigned.zip
+            dist/github/*-iOS-arm64-unsigned.ipa
+            dist/github/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+          compression-level: 0
 
   relays:
     name: Go, Cloudflare and Swift interoperability
@@ -61,3 +94,40 @@ jobs:
         run: make test-relay
       - name: Worker tests, deployment dry runs and local interoperability
         run: make test-cloudflare
+
+  release:
+    name: Publish unsigned GitHub Release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [apple, relays]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: publish-release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-release
+          path: release
+      - name: Verify checksums and publish the tested tag
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.apple.outputs.version }}
+          BUILD: ${{ needs.apple.outputs.build }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          mac="Caffeinate-$VERSION-$BUILD-macOS-arm64-unsigned.zip"
+          ios="Caffeinate-$VERSION-$BUILD-iOS-arm64-unsigned.ipa"
+          sha256sum "$mac" "$ios" | sort > expected
+          sort SHA256SUMS | diff -u expected -
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release already exists. Existing assets will not be replaced." >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "$mac" "$ios" SHA256SUMS \
+            --verify-tag --title "Caffeinate $VERSION ($BUILD)" --generate-notes \
+            --notes "本次发布提供无签名的 Apple 芯片 Mac ZIP 和 iPhone IPA。Mac 需在本机签名，iOS 需使用自己的签名与描述文件。请先核对 SHA256SUMS。[安装与验证说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs/RELEASES.md)"
