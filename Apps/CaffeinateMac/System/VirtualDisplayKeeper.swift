@@ -29,7 +29,7 @@ final class VirtualDisplayKeeper {
     var activeDisplayID: CGDirectDisplayID? { handle?.id }
     var isPreparing: Bool { required && !isActive && error == nil }
 
-    init(create: @escaping Create = VirtualDisplayKeeper.createDisplay,
+    init(create: @escaping Create = { VirtualDisplayRuntime()?.create(terminated: $0) },
          online: @escaping (CGDirectDisplayID) -> Bool = { CGDisplayIsOnline($0) != 0 },
          delay: Duration = .seconds(1)) {
         self.create = create
@@ -130,29 +130,79 @@ final class VirtualDisplayKeeper {
         isActive = false
         stableSince = nil
     }
+}
 
-    private static func createDisplay(terminated: @escaping @Sendable () -> Void) -> Handle? {
-        let descriptor = CGVirtualDisplayDescriptor()
-        descriptor.queue = DispatchQueue(label: "com.caffeinate.virtual-display", qos: .userInitiated)
-        descriptor.name = "Caffeinate Keep-Alive"
-        descriptor.maxPixelsWide = 1280
-        descriptor.maxPixelsHigh = 720
-        descriptor.sizeInMillimeters = CGSize(width: 310, height: 174)
-        descriptor.productID = 0x0001
-        descriptor.vendorID = 0xCAFE
-        descriptor.serialNum = 0x0001
-        descriptor.redPrimary = CGPoint(x: 0.64, y: 0.33)
-        descriptor.greenPrimary = CGPoint(x: 0.30, y: 0.60)
-        descriptor.bluePrimary = CGPoint(x: 0.15, y: 0.06)
-        descriptor.whitePoint = CGPoint(x: 0.3127, y: 0.3290)
-        descriptor.terminationHandler = { _, _ in terminated() }
+/// Resolve the complete private API before allocating even a descriptor.
+/// A missing class, a changed method or a failed initializer follows the
+/// existing creation-failure path in both display managers.
+@MainActor
+struct VirtualDisplayRuntime {
+    static let vendor: UInt32 = 0xCAFE
+    static let keeperProduct: UInt32 = 1
+    static let workProduct: UInt32 = 2
 
-        guard let display = CGVirtualDisplay(descriptor: descriptor) else { return nil }
-        let settings = CGVirtualDisplaySettings()
-        settings.hiDPI = 0
-        settings.rotation = 0
-        settings.modes = [CGVirtualDisplayMode(width: 1280, height: 720, refreshRate: 60.0)]
-        guard display.apply(settings) else { return nil }
-        return Handle(id: display.displayID, owner: display)
+    private let descriptorClass: AnyClass
+    private let settingsClass: AnyClass
+    private let modeClass: AnyClass
+    private let displayClass: AnyClass
+
+    init?(lookup: (String) -> AnyClass? = NSClassFromString) {
+        func checked(_ name: String, _ api: Protocol) -> AnyClass? {
+            guard let type = lookup(name) as? NSObject.Type, CaffDisplayClassMatches(type, api) else { return nil }
+            return type
+        }
+        guard let descriptor = checked("CGVirtualDisplayDescriptor", CaffDisplayDescriptor.self),
+              let settings = checked("CGVirtualDisplaySettings", CaffDisplaySettings.self),
+              let mode = checked("CGVirtualDisplayMode", CaffDisplayMode.self),
+              let display = checked("CGVirtualDisplay", CaffDisplay.self) else { return nil }
+        descriptorClass = descriptor
+        settingsClass = settings
+        modeClass = mode
+        displayClass = display
+    }
+
+    func create(profile: WorkDisplayProfile? = nil,
+                terminated: @escaping @Sendable () -> Void) -> VirtualDisplayKeeper.Handle? {
+        if let profile, (try? WorkDisplayProfile.validate([profile])) == nil { return nil }
+        let width = UInt32(profile?.width ?? 1280)
+        let height = UInt32(profile?.height ?? 720)
+        let hiDPI = profile?.hiDPI == true
+        // The descriptor uses pixels. Modes use desktop points before rotation.
+        let pointsWide = hiDPI ? width / 2 : width
+        let pointsHigh = hiDPI ? height / 2 : height
+        guard let descriptor = CaffNewDisplayDescriptor(descriptorClass),
+              let settings = CaffNewDisplaySettings(settingsClass),
+              let mode = CaffNewDisplayMode(modeClass, pointsWide, pointsHigh, Double(profile?.refreshRate ?? 60))
+        else { return nil }
+
+        let queue = profile.map { "com.caffeinate.work-display.\($0.serial)" } ?? "com.caffeinate.virtual-display"
+        descriptor.setQueue(DispatchQueue(label: queue, qos: .userInitiated))
+        descriptor.setName(profile?.name ?? "Caffeinate Keep-Alive")
+        descriptor.setVendorID(Self.vendor)
+        descriptor.setProductID(profile == nil ? Self.keeperProduct : Self.workProduct)
+        descriptor.setSerialNum(profile?.serial ?? 1)
+        descriptor.setMaxPixelsWide(width)
+        descriptor.setMaxPixelsHigh(height)
+        if let profile {
+            CaffSetAdditionalSerial(descriptor, profile.serial)
+            let millimetersPerPoint = 25.4 / 110.0
+            descriptor.setSizeInMillimeters(CGSize(width: Double(pointsWide) * millimetersPerPoint,
+                                                  height: Double(pointsHigh) * millimetersPerPoint))
+        } else {
+            descriptor.setSizeInMillimeters(CGSize(width: 310, height: 174))
+        }
+        descriptor.setRedPrimary(CGPoint(x: 0.64, y: 0.33))
+        descriptor.setGreenPrimary(CGPoint(x: 0.30, y: 0.60))
+        descriptor.setBluePrimary(CGPoint(x: 0.15, y: 0.06))
+        descriptor.setWhitePoint(CGPoint(x: 0.3127, y: 0.3290))
+        descriptor.setTerminationHandler { @Sendable _, _ in terminated() }
+
+        settings.setHiDPI(hiDPI ? 1 : 0)
+        settings.setRotation(UInt32(profile?.rotation ?? 0))
+        settings.setModes([mode])
+        guard let display = CaffNewDisplay(displayClass, descriptor), display.apply(settings) else { return nil }
+        let id = display.displayID()
+        guard id != kCGNullDirectDisplay else { return nil }
+        return .init(id: id, owner: display)
     }
 }

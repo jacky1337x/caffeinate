@@ -35,7 +35,8 @@ final class AppState {
     }
     var selectedDuration: AwakeDuration = .indefinite
     var expiresAt: Date? = nil
-    private(set) var autoRevertOnBattery: Bool = true
+    private var batteryPreference = true
+    var autoRevertOnBattery: Bool { batteryPreference || clamshellStrategy.usesSystemDisableSleep }
     var lanServerEnabled: Bool = true
 
     // MARK: - Live Telemetry & Diagnostics
@@ -171,11 +172,11 @@ final class AppState {
             self.modeSelection = savedMode
         }
         if let rawStrat = defaults.string(forKey: PrefKeys.clamshellStrategy),
-           let savedStrat = ClamshellStrategy(rawValue: rawStrat) {
+           let savedStrat = ClamshellStrategy(rawValue: rawStrat), !savedStrat.usesSystemDisableSleep {
             self.strategySelection = savedStrat
         }
         if defaults.object(forKey: PrefKeys.autoRevertOnBattery) != nil {
-            self.autoRevertOnBattery = defaults.bool(forKey: PrefKeys.autoRevertOnBattery)
+            self.batteryPreference = defaults.bool(forKey: PrefKeys.autoRevertOnBattery)
         }
         if defaults.object(forKey: PrefKeys.lanServerEnabled) != nil {
             self.lanServerEnabled = defaults.bool(forKey: PrefKeys.lanServerEnabled)
@@ -332,7 +333,7 @@ final class AppState {
                 modeSelection = .off
                 strategySelection = .virtualDisplayOnLock
                 displaySelection = false
-                autoRevertOnBattery = true
+                batteryPreference = true
                 lanServerEnabled = false
             }
             configuration.onReload = { [weak self] previous in self?.applyReload(previous: previous) }
@@ -348,7 +349,16 @@ final class AppState {
         }
         sleepController.onChange = { [weak self] in
             guard let self, !self.stopping else { return }
-            if !self.canRestoreSystemSleep { self.recoveringSleep = false }
+            if !self.canRestoreSystemSleep {
+                self.recoveringSleep = false
+            } else if self.sleepError != nil {
+                // Retry clears the error while authorization is pending. Keep
+                // the safety interlock until a confirmed restore clears ownership.
+                self.recoveringSleep = true
+                if self.clamshellStrategy.usesSystemDisableSleep {
+                    self.strategySelection = self.configuration?.preferences?.strategy ?? .virtualDisplayOnLock
+                }
+            }
             self.systemMonitor.refreshNow()
             self.broadcastSnapshot()
         }
@@ -484,7 +494,7 @@ final class AppState {
         if expiresAt == nil && !restorationFailed { modeSelection = preferences.mode }
         strategySelection = preferences.strategy
         displaySelection = preferences.display
-        autoRevertOnBattery = preferences.battery
+        batteryPreference = preferences.battery
         lanServerEnabled = preferences.lan
         relayEnabled = preferences.relay
         applyMonitoring(preferences)
@@ -534,8 +544,11 @@ final class AppState {
         if let strategy { strategySelection = strategy }
         if configuration == nil {
             defaults.set(mode.rawValue, forKey: PrefKeys.awakeMode)
-            if let strategy { defaults.set(strategy.rawValue, forKey: PrefKeys.clamshellStrategy) }
-        } else if mode != .clamshellShield, clamshellStrategy.usesSystemDisableSleep {
+            if let strategy, !strategy.usesSystemDisableSleep {
+                defaults.set(strategy.rawValue, forKey: PrefKeys.clamshellStrategy)
+            }
+        }
+        if mode != .clamshellShield, clamshellStrategy.usesSystemDisableSleep {
             strategySelection = configuration?.preferences?.strategy ?? .virtualDisplayOnLock
         }
         if timed {
@@ -598,7 +611,9 @@ final class AppState {
         }
         automation.override(.strategy)
         strategySelection = strategy
-        if configuration == nil { defaults.set(strategy.rawValue, forKey: PrefKeys.clamshellStrategy) }
+        if configuration == nil && !strategy.usesSystemDisableSleep {
+            defaults.set(strategy.rawValue, forKey: PrefKeys.clamshellStrategy)
+        }
         reconcile()
         broadcastSnapshot()
     }
@@ -615,10 +630,10 @@ final class AppState {
 
     @discardableResult
     func setAutoRevertOnBattery(_ enabled: Bool) -> Bool {
-        guard !stopping else { return false }
+        guard !stopping, enabled || !clamshellStrategy.usesSystemDisableSleep else { return false }
         let saved = configuration?.save(["power.autoRevertOnBattery": String(enabled)]) ?? true
         guard saved || enabled else { return false }
-        autoRevertOnBattery = enabled
+        batteryPreference = enabled
         if configuration == nil { defaults.set(enabled, forKey: PrefKeys.autoRevertOnBattery) }
         reconcile()
         broadcastSnapshot()
@@ -889,6 +904,11 @@ final class AppState {
             return (true, nil, snapshot)
 
         case .setAwake(let mode, let duration, let strategy):
+            // Only the local dashboard may initiate an administrator action.
+            if mode == .clamshellShield && (strategy ?? clamshellStrategy).usesSystemDisableSleep &&
+                (strategy != nil || awakeMode != .clamshellShield) {
+                return (false, String(localized: "Administrator strategies require the full dashboard."), snapshot)
+            }
             guard setAwakeMode(mode, duration: duration, strategy: strategy) else { return (false, nil, snapshot) }
             appendEvent(DisplayEvent(.remoteCommandExecuted, context: .init(peerName: peer.name, mode: mode)))
             return (true, String(localized: "Switched to \(mode.displayName)"), snapshot)
@@ -918,7 +938,7 @@ final class AppState {
 
     private var policy: PowerPolicy {
         PowerPolicy(mode: awakeMode, strategy: clamshellStrategy, keepDisplayAwake: keepDisplayAwake,
-                    autoRevertOnBattery: autoRevertOnBattery, onAC: telemetry.isOnACPower,
+                    autoRevertOnBattery: autoRevertOnBattery, onAC: telemetry.powerSourceKnown && telemetry.isOnACPower,
                     locked: telemetry.isScreenLocked, preparingLock: preparingLock)
     }
 
@@ -939,7 +959,7 @@ final class AppState {
             activity.recordRules(nextRules.sources)
         }
         let next = policy
-        if (!telemetry.isOnACPower && autoRevertOnBattery) ||
+        if ((!telemetry.powerSourceKnown || !telemetry.isOnACPower) && autoRevertOnBattery) ||
             (lastPolicyMode != nil && lastPolicyMode != awakeMode && awakeMode != .clamshellShield) {
             workDisplays.release(workDisplays.mountedIDs)
         }
@@ -1258,7 +1278,7 @@ extension AppState {
     }
 
     var workDisplaysAllowed: Bool {
-        !stopping && !restorationFailed && (telemetry.isOnACPower || !autoRevertOnBattery)
+        !stopping && !restorationFailed && ((telemetry.powerSourceKnown && telemetry.isOnACPower) || !autoRevertOnBattery)
     }
 
     var workDisplayStatuses: [WorkDisplayStatus] {

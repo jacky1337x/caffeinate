@@ -1,6 +1,6 @@
 # Mac 打包与公证
 
-面向 macOS 14 及以上的 Apple 芯片 Mac。主应用内含用户级后台服务与 `caff`。[打包脚本](../scripts/mac_release.py)使用系统 Python 3.9 和 Xcode 命令行工具。以下命令在项目根目录执行。
+面向 macOS 14 及以上的 Apple 芯片 Mac。主应用内含用户级后台服务与 `caff`。完整版采用 [Developer ID 直接分发](https://developer.apple.com/macos/distribution/)，不启用 App Sandbox。发布时校验三个组件的权限、加固运行时、签名身份、平台与最低系统版本。虚拟屏及锁屏使用运行时可用性检查，公证不保证私有接口始终可用。[打包脚本](../scripts/mac_release.py)使用系统 Python 3.9 和 Xcode 命令行工具。以下命令在项目根目录执行。
 
 **构建 1.0.0 (3)** 的主程序、后台服务与 CLI 使用 `MacRelease` 设置，在保留独立 dSYM 的同时移除本地调试符号。Mac 和 iOS 的发布包检查会拒绝中继部署资源。GitHub Actions 只使用临时签名或关闭签名，以下 Developer ID 和公证步骤由发布者在本地执行。
 

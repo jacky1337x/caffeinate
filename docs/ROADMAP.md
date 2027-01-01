@@ -146,11 +146,11 @@ Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管
 | [服务与精简控制台](../Tests/CaffeinateMacTests/ServiceSessionTests.swift) | 使用临时配置、内存配对记录、模拟电源和显示器。界面断开后定时与 caff 继续运行，转电池释放虚拟屏。通过本机 TCP 加密回环连接模拟手机，切换模式、请求锁屏、确认状态并重新连接界面。退出恢复失败时禁止取消注册。另验证过期请求、关闭 CLI、钥匙串数据损坏与回执丢失 |
 | [临时 LaunchAgent](../scripts/check-launch-agent.sh) | `make test-agent` 在当前 Aqua 会话按需启动独立签名的测试进程。复用正式 AppKit 服务宿主、XPC、配置和会话逻辑，使用模拟电源、显示器及锁屏，固定临时配置和内存身份。核对 UI 进程退出后同一 PID 和定时截止时间、随包 CLI、SIGTERM 正常退出、强制中断后恢复原定时、只读重连与空闲退出。由 launchctl 加载临时描述，未经过 SMAppService 审批 |
 | [身份与配对存储](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/TrustStoreTests.swift) | 记录不可读或消失时禁止覆盖，保存失败不确认新配对，撤销写入失败时立即阻止原设备并可跨进程重试。[独立钥匙串](../Tests/SessionTrustProbe/Probe.swift)验证同一临时签名程序的两个进程读回相同身份和配对，仅操作临时文件钥匙串 |
-| [发布包预检](../scripts/check-service-bundle.sh) | 检查包相对路径、版本、架构、Mach 服务、签名、资源一致性。Release 还要求主应用、后台服务和 caff 均启用加固运行时且没有调试授权。`make check-distribution APP="/path/to/Caffeinate.app"` 另查 Developer ID Application 与安全时间戳。临时签名包不能通过此项。预检不提交公证，也不验证 Gatekeeper 放行 |
+| [发布包预检](../scripts/check-service-bundle.sh) | 检查包相对路径、版本、架构、Mach 服务、签名、资源一致性。Release 还核对三个组件的授权白名单、签名类型、架构和实际最低系统版本，要求加固运行时并拒绝调试授权、私有虚拟屏类强链接和锁屏框架直接依赖。`make check-distribution APP="/path/to/Caffeinate.app"` 另查 Developer ID Application 与安全时间戳。临时签名包不能通过此项。预检不提交公证，也不验证 Gatekeeper 放行 |
 | [会话生命周期](../Tests/CaffeinateMacTests/SessionRuntimeTests.swift) | 多次启动或退出请求只处理一次。模拟退出恢复失败期间拔电和修改配置，恢复后应用最新读数和接口开关。按唤醒时的供电处理已过期定时，避免短暂误挂屏幕 |
 | [进程互斥](../Tests/SessionLeaseProbe/main.swift) | 在临时目录由子进程独占会话。第二份无法接管。终止测试子进程后可重新取得锁并识别中断，正常结束后再次启动不误报 |
 | [登录与图标](../Tests/CaffeinateMacTests/StartupSettingsTests.swift)和[通知](../Tests/CaffeinateMacTests/MonitorNotificationsTests.swift) | 注入系统状态，覆盖待批准、拒绝、外部更改、请求乱序、关闭与退出期间的迟到授权。用模拟数据检查英、简中、繁中浅深色设置页 |
-| [系统休眠恢复](../Tests/CaffeinateMacTests/SleepRecoveryTests.swift) | 兼容旧布尔标记，处理跨重启待确认写入、授权撤销、恢复期间重新接电和同步退出兜底。错误不回显原始管理员脚本输出 |
+| [系统休眠恢复](../Tests/CaffeinateMacTests/SleepRecoveryTests.swift) | 兼容旧布尔标记，处理跨重启待确认写入、授权撤销、恢复期间重新接电和同步退出兜底。[监护测试](../Tests/CaffeinateMacTests/SystemSleepGuardTests.swift) 仅执行替换过的测试副本，检查异常退出、心跳、供电和恢复重试。错误不回显原始管理员脚本输出 |
 | [手机读数](../Tests/CaffeinateMacTests/RemoteObservationTests.swift) | 兼容旧版快照。锁屏、上盖或电源读数不明时显示未知，不以未知锁屏状态确认请求 |
 | [Mac 界面](UI_DESIGN.md#mac-界面复验) | `make preview-mac` 用隔离配置生成英语、简体中文和繁体中文截图。检查浅深色、八个侧栏页面、最小窗口、面板尺寸、工具栏、断线和未知读数 |
 | [本地归档](MAC_RELEASE.md) | `make package-mac` 生成临时签名 ZIP 及校验文件，重新解压核对程序、内嵌服务与 CLI。使用 `make test-packaging` 复验离线打包与公证状态处理 |
@@ -158,7 +158,7 @@ Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管
 
 **分发验证。** Mac 1.0.0 (4) 已完成 [Developer ID 签名、Apple 公证和票据装订](MAC_RELEASE.md)，最终归档解压后通过 Gatekeeper 检查。iOS 内部测试构建 4 的分发签名已验证。上传前须检查导出 IPA 中应用的实际签名含有 `aps-environment = production`，仅核对工程设置或描述文件无法发现导出时遗漏的权限。
 
-**仍需实机验收。** 使用实际签名和安装位置，检查私有接口兼容性、登录项批准、系统侧撤销、重新登录、隐藏图标后从访达重开、通知送达、快速切换用户与注销。按 T1–T9 记录虚拟屏、断电和授权恢复。强制终止时无法立即清理，之后退出、停用或重启时检查恢复标记。外部工具同时写入全局设置时无法仅凭读数判定归属。
+**仍需实机验收。** 使用实际签名和安装位置，检查私有接口兼容性、登录项批准、系统侧撤销、重新登录、隐藏图标后从访达重开、通知送达、快速切换用户与注销。按 T1–T9 记录虚拟屏、断电和授权恢复。模拟持有者退出、心跳超时、租约撤回、授权迟到、恢复失败和中断后重试均已覆盖。管理员授权面板与实际系统设置的联动仍需在受控设备实测。外部工具同时写入全局设置时无法仅凭读数判定归属。
 
 ### 用户级服务实机验收
 

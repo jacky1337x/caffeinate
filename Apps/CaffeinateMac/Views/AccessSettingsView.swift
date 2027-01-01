@@ -8,6 +8,11 @@ struct AccessSettingsView: View {
     let appState: AppState
     private var notices: MonitorNotifications { appState.notifications }
 
+    // System interfaces are fixed for this process. A telemetry refresh
+    // shouldn't reopen the framework or rescan the Objective-C method tables.
+    private static let displayInterface = VirtualDisplayRuntime() != nil
+    private static let lockInterface = ScreenLocker.isAvailable
+
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 9) {
@@ -35,6 +40,13 @@ struct AccessSettingsView: View {
                 row("MCP", "puzzlepiece.extension", mcpLabel)
                 row(String(localized: "System sleep (pmset)"), "lock.shield", appState.sleepStatus)
                 note(sleepOwnership)
+                Divider()
+                row(String(localized: "Virtual Displays"), "display.2",
+                    Self.displayInterface ? String(localized: "System interface available")
+                                          : String(localized: "Unavailable · virtual displays stay off"))
+                row(String(localized: "Screen locking"), "lock",
+                    Self.lockInterface ? String(localized: "System interface available")
+                                       : String(localized: "Unavailable · lock your Mac manually"))
             }
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)

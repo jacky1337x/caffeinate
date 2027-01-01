@@ -14,7 +14,7 @@
 "Clamshell Shield" = "Clamshell Shield";
 "Clamshell protection paused. Checking sleep settings…" = "Clamshell protection paused. Checking sleep settings…";
 "Combined" = "Combined";
-"Connect a virtual display on lock and disable system sleep. Disabling sleep requires administrator approval." = "Connect a virtual display on lock and disable system sleep. Disabling sleep requires administrator approval.";
+"Connect a virtual display on lock and disable system sleep on AC power. Battery protection stays on." = "Connect a virtual display on lock and disable system sleep on AC power. Battery protection stays on.";
 "Connect a virtual display when the screen locks and remove it on unlock. No administrator access is needed." = "Connect a virtual display when the screen locks and remove it on unlock. No administrator access is needed.";
 "Connected to power" = "Connected to power";
 "Connecting virtual display…" = "Connecting virtual display…";
@@ -87,7 +87,7 @@
 "Unknown handshake response" = "Unknown handshake response";
 "Unknown value" = "Unknown value";
 "Unsupported protocol version (%@)." = "Unsupported protocol version (%@).";
-"Use pmset to disable sleep system-wide. Requires administrator approval. Caffeinate can restore sleep on battery and when it quits." = "Use pmset to disable sleep system-wide. Requires administrator approval. Caffeinate can restore sleep on battery and when it quits.";
+"Disable system sleep on AC power only. One administrator approval also starts an independent process to restore sleep." = "Disable system sleep on AC power only. One administrator approval also starts an independent process to restore sleep.";
 "Use the default macOS sleep settings." = "Use the default macOS sleep settings.";
 "Virtual display connected" = "Virtual display connected";
 "Virtual display didn’t come online" = "Virtual display didn’t come online";

@@ -46,7 +46,7 @@ public enum ClamshellStrategy: String, Codable, CaseIterable, Sendable, Identifi
     /// Protects against display glitches even while unlocked, no admin password required.
     case virtualDisplayAlways
     /// Uses `pmset -a disablesleep 1` (requires administrator authorization).
-    /// Automatically reverts on battery switch (when enabled) and app exit.
+    /// Only available on confirmed AC power, with an independent restoration guard.
     case systemDisableSleep
     /// Combines lock-screen virtual display keep-alive with system `disablesleep`.
     case hybrid
@@ -73,9 +73,9 @@ public enum ClamshellStrategy: String, Codable, CaseIterable, Sendable, Identifi
         case .virtualDisplayAlways:
             return String(localized: "Keep a virtual display connected even when unlocked to help during display dropouts. No administrator access is needed.", bundle: .module)
         case .systemDisableSleep:
-            return String(localized: "Use pmset to disable sleep system-wide. Requires administrator approval. Caffeinate can restore sleep on battery and when it quits.", bundle: .module)
+            return String(localized: "Disable system sleep on AC power only. One administrator approval also starts an independent process to restore sleep.", bundle: .module)
         case .hybrid:
-            return String(localized: "Connect a virtual display on lock and disable system sleep. Disabling sleep requires administrator approval.", bundle: .module)
+            return String(localized: "Connect a virtual display on lock and disable system sleep on AC power. Battery protection stays on.", bundle: .module)
         }
     }
 

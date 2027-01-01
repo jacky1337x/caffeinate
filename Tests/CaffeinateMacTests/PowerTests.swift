@@ -96,6 +96,74 @@ struct PowerTests {
         #expect(rig.app.snapshot.virtualDisplayActive)
     }
 
+    @Test(arguments: [ClamshellStrategy.systemDisableSleep, .hybrid], [false, true])
+    func administratorStrategiesRequireConfirmedAC(_ strategy: ClamshellStrategy, _ preference: Bool) async {
+        // Check the policy independently of AppState's effective preference.
+        let battery = PowerPolicy(mode: .clamshellShield, strategy: strategy, keepDisplayAwake: false,
+                                  autoRevertOnBattery: preference, onAC: false, locked: true, preparingLock: false)
+        #expect(!battery.disableSleep && !battery.mountVirtual && !battery.preventSystem)
+
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        #expect(rig.app.setAutoRevertOnBattery(preference))
+        rig.sample.powerSourceKnown = false
+        rig.send(ac: true, locked: true) // A stale AC bit must not establish power.
+        rig.app.setClamshellStrategy(strategy)
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.writes.isEmpty && !rig.keeper.isActive && !rig.app.workDisplaysAllowed)
+        #expect(rig.app.snapshot.observedACPower == nil && rig.app.snapshot.autoRevertOnBattery)
+        #expect(!rig.app.setAutoRevertOnBattery(false))
+
+        // Either a battery reading or an unknown reading ends an active override.
+        for (known, ac) in [(true, false), (false, true)] {
+            rig.sample.powerSourceKnown = true
+            rig.send(ac: true, locked: true)
+            await rig.sleep.waitUntilSettled()
+            #expect(rig.disabled == true && rig.app.canRestoreSystemSleep)
+            #expect(rig.keeper.isActive == (strategy == .hybrid))
+
+            rig.sample.powerSourceKnown = known
+            rig.send(ac: ac, locked: true)
+            await rig.sleep.waitUntilSettled()
+            #expect(rig.disabled == false && !rig.app.canRestoreSystemSleep)
+            #expect(!rig.keeper.isActive && !rig.app.workDisplaysAllowed && !rig.app.isSystemAssertionActive)
+        }
+        #expect(rig.writes == [true, false, true, false])
+        rig.sample.powerSourceKnown = true
+        rig.send(ac: false, locked: true)
+        rig.app.setClamshellStrategy(.virtualDisplayAlways)
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.disabled == false)
+        #expect(rig.app.autoRevertOnBattery == preference)
+        #expect(rig.defaults.bool(forKey: "caffeinate.autoRevertOnBattery") == preference)
+        #expect(rig.keeper.isActive == !preference)
+    }
+
+    @Test(arguments: [ClamshellStrategy.systemDisableSleep, .hybrid])
+    func administratorStrategyNeverRestoresFromOrOverwritesPreferences(_ strategy: ClamshellStrategy) async {
+        let key = "caffeinate.clamshellStrategy"
+        let rig = PowerRig { defaults in
+            defaults.set(strategy.rawValue, forKey: key)
+            defaults.set(false, forKey: "caffeinate.autoRevertOnBattery")
+        }
+        defer { rig.app.shutdown() }
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.app.clamshellStrategy == .virtualDisplayOnLock && rig.writes.isEmpty)
+        #expect(!rig.app.autoRevertOnBattery)
+
+        rig.app.setClamshellStrategy(.virtualDisplayAlways)
+        rig.app.setClamshellStrategy(strategy)
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.writes == [true] && rig.app.autoRevertOnBattery)
+        #expect(rig.defaults.string(forKey: key) == ClamshellStrategy.virtualDisplayAlways.rawValue)
+        #expect(rig.app.setAwakeMode(.clamshellShield, strategy: strategy))
+        #expect(rig.defaults.string(forKey: key) == ClamshellStrategy.virtualDisplayAlways.rawValue)
+        #expect(rig.app.setAwakeMode(.standard))
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.writes == [true, false] && !rig.app.clamshellStrategy.usesSystemDisableSleep)
+        #expect(!rig.app.autoRevertOnBattery)
+    }
+
     @Test func delayedAuthorizationDuringUnplug() async throws {
         let rig = PowerRig()
         rig.delayNextWrite = true
@@ -149,6 +217,30 @@ struct PowerTests {
         #expect(!rig.app.canRestoreSystemSleep && rig.disabled == false)
         rig.app.shutdown()
     }
+    @Test func replugDuringRestoreRetryCannotRestartAnUnconfirmedOverride() async throws {
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        rig.app.setClamshellStrategy(.hybrid)
+        await rig.sleep.waitUntilSettled()
+        rig.deny = true
+        rig.send(ac: false, locked: true)
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.app.canRestoreSystemSleep && rig.app.sleepError != nil)
+        rig.deny = false
+        rig.delayNextWrite = true
+        rig.app.retrySleepChange()
+        try await rig.waitForWrite()
+        rig.send(ac: true, locked: true)
+        rig.app.setClamshellStrategy(.systemDisableSleep)
+        #expect(!rig.app.clamshellStrategy.usesSystemDisableSleep)
+        rig.pausedWrite?.resume()
+        await rig.sleep.waitUntilSettled()
+        rig.send(ac: true, locked: false)
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.writes == [true, false, false])
+        #expect(!rig.app.canRestoreSystemSleep && rig.disabled == false)
+    }
+
     @Test func remoteLockRequiresFreshStatusFromTheRightMac() {
         let rig = PowerRig()
         let other = PowerRig()

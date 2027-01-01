@@ -14,7 +14,7 @@
 "Clamshell Shield" = "闔蓋防護";
 "Clamshell protection paused. Checking sleep settings…" = "暫停闔蓋防護，檢查系統睡眠設定。";
 "Combined" = "雙重防護";
-"Connect a virtual display on lock and disable system sleep. Disabling sleep requires administrator approval." = "鎖定時掛載虛擬顯示器，同時停用系統睡眠，後者需要管理者授權。";
+"Connect a virtual display on lock and disable system sleep on AC power. Battery protection stays on." = "接電時停用系統睡眠，鎖定時掛載虛擬顯示器。電池保護一律開啟。";
 "Connect a virtual display when the screen locks and remove it on unlock. No administrator access is needed." = "鎖定螢幕時掛載虛擬顯示器，解鎖後自動卸載。無需管理者權限。";
 "Connected to power" = "已接上外接電源";
 "Connecting virtual display…" = "正在掛載虛擬顯示器⋯";
@@ -87,7 +87,7 @@
 "Unknown handshake response" = "未知的交握回應";
 "Unknown value" = "未知";
 "Unsupported protocol version (%@)." = "不支援的通訊協定版本 (%@)。";
-"Use pmset to disable sleep system-wide. Requires administrator approval. Caffeinate can restore sleep on battery and when it quits." = "使用 pmset 停用系統睡眠，需要管理者授權。切換至電池或結束 App 時可自動還原。";
+"Disable system sleep on AC power only. One administrator approval also starts an independent process to restore sleep." = "僅接電時停用系統睡眠。管理者授權後，獨立程序會同時開始監控，負責還原睡眠設定。";
 "Use the default macOS sleep settings." = "使用 macOS 預設的電源與睡眠設定。";
 "Virtual display connected" = "虛擬顯示器已掛載";
 "Virtual display didn’t come online" = "未偵測到虛擬顯示器上線";

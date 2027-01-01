@@ -58,6 +58,49 @@ struct RemoteStoreTests {
         #expect(store.unpairedHosts.isEmpty && !store.isPeerDiscovered(peer))
     }
 
+    @Test(arguments: [ClamshellStrategy.systemDisableSleep, .hybrid])
+    func pairedPhoneCannotInitiateAdministratorStrategyOrWeakenItsProtection(_ strategy: ClamshellStrategy) async throws {
+        let rig = PowerRig(bootstrap: false)
+        let mac = AppState(defaults: rig.defaults, hostName: "Test Mac", storage: rig.storage, loopbackOnly: true,
+                           monitor: rig.monitor, assertions: rig.assertions, keeper: rig.keeper,
+                           workDisplays: rig.workDisplays, performance: rig.performance, sleep: rig.sleep,
+                           requestLock: { false })
+        let phone = CaffeinateClient(clientName: "Phone", trustStore: TrustStore(storage: InMemorySecureStorage()))
+        defer { phone.disconnect(); mac.shutdown() }
+        mac.bootstrap()
+        mac.setLANServerEnabled(true)
+        try await waitFor { mac.listeningPort != nil }
+        let port = try #require(mac.listeningPort.flatMap(NWEndpoint.Port.init(rawValue:)))
+        mac.generatePairingCode()
+        let code = try #require(mac.activePairingPayload)
+        _ = try await phone.pair(using: code, endpoint: .hostPort(host: .ipv4(.loopback), port: port))
+
+        let denied = try await phone.sendCommand(.setAwake(mode: .clamshellShield, duration: .minutes(15), strategy: strategy))
+        await rig.sleep.waitUntilSettled()
+        #expect(!denied.ok && denied.snapshot.clamshellStrategy == .virtualDisplayOnLock)
+        #expect(mac.expiresAt == nil && rig.writes.isEmpty)
+        // Selecting a strategy locally while in standard mode must not let a
+        // later phone command activate it by omitting the strategy field.
+        #expect(mac.setAwakeMode(.standard))
+        mac.setClamshellStrategy(strategy)
+        let implicit = try await phone.sendCommand(.setAwake(mode: .clamshellShield, duration: nil, strategy: nil))
+        #expect(!implicit.ok && implicit.snapshot.awakeMode == .standard)
+        await rig.sleep.waitUntilSettled()
+        #expect(rig.writes.isEmpty)
+
+        #expect(mac.setAwakeMode(.clamshellShield, strategy: strategy))
+        await rig.sleep.waitUntilSettled()
+        let protection = try await phone.sendCommand(.setAutoRevertOnBattery(false))
+        #expect(!protection.ok && protection.snapshot.autoRevertOnBattery)
+        #expect(rig.writes == [true])
+        let release = try await phone.sendCommand(.setAwake(mode: .standard, duration: nil, strategy: nil))
+        await rig.sleep.waitUntilSettled()
+        #expect(release.ok && !release.snapshot.clamshellStrategy.usesSystemDisableSleep)
+        #expect(rig.writes == [true, false] && rig.disabled == false && mac.autoRevertOnBattery)
+        let ordinary = try await phone.sendCommand(.setAutoRevertOnBattery(false))
+        #expect(ordinary.ok && !ordinary.snapshot.autoRevertOnBattery)
+    }
+
     @Test func multipleWorkstationsRequireSelectionAndNeverShareControls() async throws {
         let a = PowerRig(), b = PowerRig()
         defer { a.app.shutdown(); b.app.shutdown() }

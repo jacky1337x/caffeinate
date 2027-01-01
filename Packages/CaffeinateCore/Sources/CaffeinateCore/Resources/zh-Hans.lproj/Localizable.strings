@@ -14,7 +14,7 @@
 "Clamshell Shield" = "合盖护盾";
 "Clamshell protection paused. Checking sleep settings…" = "暂停合盖保护，检查系统休眠设置";
 "Combined" = "双重护盾";
-"Connect a virtual display on lock and disable system sleep. Disabling sleep requires administrator approval." = "同时请求锁屏保活屏与系统级禁休眠，后者需要管理员授权。";
+"Connect a virtual display on lock and disable system sleep on AC power. Battery protection stays on." = "接电时启用系统禁休眠，锁屏时挂载虚拟屏。电池保护始终开启。";
 "Connect a virtual display when the screen locks and remove it on unlock. No administrator access is needed." = "锁屏时自动挂载虚拟屏，解锁后自动卸载。无需管理员权限。";
 "Connected to power" = "已接通外接电源 (AC)";
 "Connecting virtual display…" = "正在挂载保活屏…";
@@ -87,7 +87,7 @@
 "Unknown handshake response" = "未知握手响应";
 "Unknown value" = "未知";
 "Unsupported protocol version (%@)." = "不支持的协议版本 (%@)。";
-"Use pmset to disable sleep system-wide. Requires administrator approval. Caffeinate can restore sleep on battery and when it quits." = "调用 pmset -a disablesleep 1 全局禁止休眠；需管理员授权，支持切换电池或退出时自动恢复。";
+"Disable system sleep on AC power only. One administrator approval also starts an independent process to restore sleep." = "仅接电时禁用系统休眠。管理员授权后，独立进程会同时开始监护，负责恢复休眠。";
 "Use the default macOS sleep settings." = "遵循 macOS 默认电源与休眠策略";
 "Virtual display connected" = "保活屏已挂载";
 "Virtual display didn’t come online" = "未检测到保活屏上线";

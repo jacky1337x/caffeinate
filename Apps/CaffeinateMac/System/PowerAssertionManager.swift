@@ -17,10 +17,12 @@ struct PowerPolicy: Equatable {
         preventIdle = mode != .off
         keepDisplayOn = preventIdle && keepDisplayAwake
         preventSystem = preventIdle && onAC
-        let shield = mode == .clamshellShield && (onAC || !autoRevertOnBattery)
+        // A preference for keeping virtual displays on battery never permits
+        // a machine-wide sleep override without confirmed external power.
+        let shield = mode == .clamshellShield && (onAC || (!autoRevertOnBattery && !strategy.usesSystemDisableSleep))
         mountVirtual = shield && strategy.usesVirtualDisplay &&
             (strategy == .virtualDisplayAlways || locked || preparingLock)
-        disableSleep = shield && strategy.usesSystemDisableSleep
+        disableSleep = shield && onAC && strategy.usesSystemDisableSleep
     }
 }
 

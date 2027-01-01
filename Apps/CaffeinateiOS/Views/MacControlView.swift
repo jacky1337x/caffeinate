@@ -210,8 +210,10 @@ struct MacControlView: View {
                         Task { await store.setAwake(on: snap.deviceId, mode: .clamshellShield, strategy: newStrategy) }
                     }
                 )) {
-                    ForEach(ClamshellStrategy.allCases) { strategy in
-                        Text(strategy.displayName).tag(strategy)
+                    ForEach(ClamshellStrategy.allCases.filter {
+                        !$0.usesSystemDisableSleep || $0 == snap.clamshellStrategy
+                    }) { strategy in
+                        Text(strategy.displayName).tag(strategy).disabled(strategy.usesSystemDisableSleep)
                     }
                 }
                 .disabled(store.isSendingCommand || store.lockPending)
@@ -298,7 +300,7 @@ struct MacControlView: View {
                     Task { await store.setAutoRevertOnBattery(enabled, on: snap.deviceId) }
                 }
             ))
-            .disabled(store.isSendingCommand || store.lockPending)
+            .disabled(store.isSendingCommand || store.lockPending || snap.clamshellStrategy.usesSystemDisableSleep)
         }
     }
 

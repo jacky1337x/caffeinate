@@ -351,7 +351,7 @@ struct DashboardWindowView: View {
 
             GroupBox(String(localized: "Clamshell Strategy")) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(String(localized: "Strategies that require administrator approval apply only to this session."))
+                    Text(String(localized: "Administrator strategies last for this session only. Sleep is restored if power is lost or the app stops responding."))
                         .font(.caption).foregroundStyle(.secondary)
                     ForEach(ClamshellStrategy.allCases) { strategy in
                         let isSelected = appState.clamshellStrategy == strategy
@@ -663,11 +663,12 @@ struct DashboardWindowView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(String(localized: "Pause clamshell protection on battery (recommended)"))
                                 .font(.body.weight(.medium))
-                            Text(String(localized: "When power is disconnected, Caffeinate removes its virtual display and restores any system sleep setting it changed to reduce heat and battery drain."))
+                            Text(String(localized: "Pause virtual displays when unplugged. This protection is always on when a strategy changes system sleep."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .disabled(appState.clamshellStrategy.usesSystemDisableSleep)
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)

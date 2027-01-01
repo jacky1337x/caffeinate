@@ -39,7 +39,7 @@ release -quiet -scheme CaffeinateMac -destination 'platform=macOS,arch=arm64' \
 release -quiet -scheme CaffeinateiOS -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 
 echo "Checking the Mac app, LaunchAgent, CLI and shared trust storage…"
-./scripts/check-service-bundle.sh --release "$mac"
+./scripts/check-service-bundle.sh --test-release "$mac"
 ./scripts/check-session-trust.sh "$products/Release"
 
 codesign -dv "$mac" 2>&1 | grep -qx 'Signature=adhoc' || fail "expected an ad hoc Mac signature"
@@ -70,6 +70,14 @@ done
 echo "Checking symbol stripping and matching dSYMs…"
 for binary in "$mac/Contents/MacOS/Caffeinate" "$service/Contents/MacOS/CaffeinateService" "$cli"; do
     name=$(basename "$binary")
+    # Availability checks cannot run if dyld first requires a private class
+    # or framework at process launch. Both capabilities are runtime-only.
+    xcrun nm -um "$binary" > "$scratch/imports"
+    xcrun otool -L "$binary" > "$scratch/libraries"
+    if grep -Eq 'CGVirtualDisplay|SACLockScreenImmediate' "$scratch/imports" ||
+       grep -Fq '/PrivateFrameworks/login.framework/' "$scratch/libraries"; then
+        fail "private display or lock interface linked at launch in $name"
+    fi
     case "$name" in
         caff) dsym="$products/Release/caff.dSYM" ;;
         *) dsym="$products/Release/$name.app.dSYM" ;;

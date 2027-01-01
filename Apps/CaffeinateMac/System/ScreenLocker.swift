@@ -1,25 +1,28 @@
 import Darwin
 import Foundation
 
-/// Native macOS instant screen lock via `login.framework`'s `SACLockScreenImmediate()`,
-/// which requires zero Accessibility permissions and mirrors Cmd+Ctrl+Q lock behavior.
+/// Finding the entry point and requesting a lock are separate from observing
+/// whether the session actually locked.
+@MainActor
 enum ScreenLocker {
     private typealias SACLockScreenImmediateFunc = @convention(c) () -> Void
 
-    @MainActor
+    static var isAvailable: Bool { withLockSymbol { _ in } }
+
     @discardableResult
     static func lockImmediately() -> Bool {
-        let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
-        if let handle = dlopen(path, RTLD_LAZY) {
-            defer { dlclose(handle) }
-            if let sym = dlsym(handle, "SACLockScreenImmediate") {
-                let lockFn = unsafeBitCast(sym, to: SACLockScreenImmediateFunc.self)
-                lockFn()
-                return true
-            }
+        withLockSymbol { symbol in
+            let lock = unsafeBitCast(symbol, to: SACLockScreenImmediateFunc.self)
+            lock()
         }
+    }
 
-        // Putting the display to sleep does not confirm a locked user session.
-        return false
+    private static func withLockSymbol(_ action: (UnsafeMutableRawPointer) -> Void) -> Bool {
+        let path = "/System/Library/PrivateFrameworks/login.framework/Versions/Current/login"
+        guard let handle = dlopen(path, RTLD_LAZY | RTLD_LOCAL) else { return false }
+        defer { dlclose(handle) }
+        guard let symbol = dlsym(handle, "SACLockScreenImmediate") else { return false }
+        action(symbol)
+        return true
     }
 }

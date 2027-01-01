@@ -611,6 +611,7 @@
 "Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes." = "在已配对 iPhone 的「连接设置」里扫码，或粘贴手动设置码。请保密，五分钟内有效。";
 "Scan with Caffeinate on your iPhone" = "用 iPhone 打开 Caffeinate 扫码配对";
 "Screen Lock" = "锁屏状态";
+"Screen locking" = "锁屏功能";
 "Secure handshake" = "加密握手";
 "Securely paired with %@" = "已成功与 %@ 完成 E2EE 配对";
 "Self-hosted" = "自托管";
@@ -653,7 +654,7 @@
 "Stop accepting task reports?" = "停止接收任务报告？";
 "Stopped" = "已停止";
 "Storage error" = "存储错误";
-"Strategies that require administrator approval apply only to this session." = "需要管理员授权的策略只在本次运行期间生效。";
+"Administrator strategies last for this session only. Sleep is restored if power is lost or the app stops responding." = "管理员策略只在本次会话中生效。断电或应用失去响应时，独立进程会尝试恢复系统休眠。";
 "Strategy" = "护盾策略";
 "Subscribed on this iPhone" = "已在这台 iPhone 上订阅";
 "Succeeded" = "已成功";
@@ -662,6 +663,7 @@
 "Switched to %@" = "已切换为%@";
 "System" = "系统";
 "System Sleep" = "系统 SleepDisabled";
+"System interface available" = "系统接口可用";
 "System sleep (pmset)" = "系统休眠 (pmset)";
 "System sleep allowed" = "允许系统休眠";
 "System sleep change not confirmed" = "未确认系统休眠设置变更";
@@ -732,6 +734,8 @@
 "Turn on local connections to pair your iPhone. Both devices must be on the same network." = "开启局域网连接后即可配对。请将 iPhone 和这台 Mac 接入同一网络。";
 "Unable to lock the screen. Lock your Mac manually." = "系统不支持本次锁屏请求，请手动锁屏。";
 "Unavailable" = "不可用";
+"Unavailable · lock your Mac manually" = "不可用 · 请手动锁屏";
+"Unavailable · virtual displays stay off" = "不可用 · 不会挂载虚拟屏";
 "Unknown" = "状态未知";
 "Unlocked" = "未锁屏";
 "Unlocked · Idle for %@" = "未锁屏 · 空闲 %@";
@@ -785,7 +789,7 @@
 "Waiting to reconnect…" = "正在等待重新连接…";
 "When" = "当";
 "When off, your Mac can stay awake while the display sleeps according to your system settings." = "关闭后，Mac 仍可保持唤醒，显示器按系统偏好自动息屏。";
-"When power is disconnected, Caffeinate removes its virtual display and restores any system sleep setting it changed to reduce heat and battery drain." = "拔掉电源时，自动卸载虚拟屏并还原 Caffeinate 更改的系统休眠设置，减少发热和耗电。";
+"Pause virtual displays when unplugged. This protection is always on when a strategy changes system sleep." = "拔掉电源时暂停虚拟屏。使用更改系统休眠的策略时，电池保护始终开启。";
 "Width" = "宽度";
 "Windows on this display may move. The saved profile will stay on your Mac." = "此显示器上的窗口可能会移动。已保存的配置会保留在 Mac 上。";
 "With local commands enabled, processes running as your macOS user can read and update task reports." = "启用本机命令后，以当前 macOS 用户身份运行的进程均可读取和更新任务报告。";

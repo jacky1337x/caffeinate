@@ -12,6 +12,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/caffeinate-hardware.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
 xcrun swiftc -swift-version 6 -parse-as-library -I "$products" "$products/CaffeinateCore.o" \
+    Apps/CaffeinateMac/System/SystemSleepGuard.swift \
     Apps/CaffeinateMac/System/SystemSleepController.swift \
     Apps/CaffeinateMac/System/SystemMonitor.swift Tests/HardwareProbe/Probe.swift \
     -o "$scratch/probe"

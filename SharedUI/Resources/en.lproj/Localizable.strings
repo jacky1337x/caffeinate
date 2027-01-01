@@ -611,6 +611,7 @@
 "Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes." = "Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes.";
 "Scan with Caffeinate on your iPhone" = "Scan with Caffeinate on your iPhone";
 "Screen Lock" = "Screen Lock";
+"Screen locking" = "Screen locking";
 "Secure handshake" = "Secure handshake";
 "Securely paired with %@" = "Securely paired with %@";
 "Self-hosted" = "Self-hosted";
@@ -653,7 +654,7 @@
 "Stop accepting task reports?" = "Stop accepting task reports?";
 "Stopped" = "Stopped";
 "Storage error" = "Storage error";
-"Strategies that require administrator approval apply only to this session." = "Strategies that require administrator approval apply only to this session.";
+"Administrator strategies last for this session only. Sleep is restored if power is lost or the app stops responding." = "Administrator strategies last for this session only. Sleep is restored if power is lost or the app stops responding.";
 "Strategy" = "Strategy";
 "Subscribed on this iPhone" = "Subscribed on this iPhone";
 "Succeeded" = "Succeeded";
@@ -662,6 +663,7 @@
 "Switched to %@" = "Switched to %@";
 "System" = "System";
 "System Sleep" = "System Sleep";
+"System interface available" = "System interface available";
 "System sleep (pmset)" = "System sleep (pmset)";
 "System sleep allowed" = "System sleep allowed";
 "System sleep change not confirmed" = "System sleep change not confirmed";
@@ -732,6 +734,8 @@
 "Turn on local connections to pair your iPhone. Both devices must be on the same network." = "Turn on local connections to pair your iPhone. Both devices must be on the same network.";
 "Unable to lock the screen. Lock your Mac manually." = "Unable to lock the screen. Lock your Mac manually.";
 "Unavailable" = "Unavailable";
+"Unavailable · lock your Mac manually" = "Unavailable · lock your Mac manually";
+"Unavailable · virtual displays stay off" = "Unavailable · virtual displays stay off";
 "Unknown" = "Unknown";
 "Unlocked" = "Unlocked";
 "Unlocked · Idle for %@" = "Unlocked · Idle for %@";
@@ -785,7 +789,7 @@
 "Waiting to reconnect…" = "Waiting to reconnect…";
 "When" = "When";
 "When off, your Mac can stay awake while the display sleeps according to your system settings." = "When off, your Mac can stay awake while the display sleeps according to your system settings.";
-"When power is disconnected, Caffeinate removes its virtual display and restores any system sleep setting it changed to reduce heat and battery drain." = "When power is disconnected, Caffeinate removes its virtual display and restores any system sleep setting it changed to reduce heat and battery drain.";
+"Pause virtual displays when unplugged. This protection is always on when a strategy changes system sleep." = "Pause virtual displays when unplugged. This protection is always on when a strategy changes system sleep.";
 "Width" = "Width";
 "Windows on this display may move. The saved profile will stay on your Mac." = "Windows on this display may move. The saved profile will stay on your Mac.";
 "With local commands enabled, processes running as your macOS user can read and update task reports." = "With local commands enabled, processes running as your macOS user can read and update task reports.";

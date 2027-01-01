@@ -89,13 +89,15 @@ flowchart LR
 #### 系统模块
 
 1. **`PowerAssertionManager`**：封装 IOKit `IOPMAssertionCreateWithName` / `IOPMAssertionRelease`，在开启模式下持有 `PreventUserIdleSystemSleep`，接电时另申请 `PreventSystemSleep`。仅打开常亮开关时申请 `PreventUserIdleDisplaySleep`。
-2. **`VirtualDisplayKeeper`**：通过 Objective-C 桥接头（`CGVirtualDisplayPrivate.h`）调用 CoreGraphics `CGVirtualDisplay`，按需创建/销毁轻量级 `1280×720@60Hz` 虚拟屏（命名 `Caffeinate Keep-Alive`，vendor `0xCAFE`）。
+2. **`VirtualDisplayKeeper`**：使用 Objective-C 协议声明所需消息。运行时按名称查找四个显示器类并核对方法类型编码，成功后才创建或销毁轻量级 `1280×720@60Hz` 虚拟屏（命名 `Caffeinate Keep-Alive`，vendor `0xCAFE`）。
    - `virtualDisplayOnLock` 以锁屏状态决定是否挂载。通过本应用主动锁屏时还会尝试预挂载。系统通知顺序与异常终止处理见下文。
    - 暴露当前虚拟屏的 `CGDirectDisplayID`，供 `SystemMonitor` 在显示列表中将其标记为 `isVirtual = true`。
 3. **`SystemSleepController`** 管理系统禁休眠。
    - 读取 `IOPMrootDomain` 的 `SleepDisabled` 属性。
-   - 开启/关闭 `pmset -a disablesleep 1/0` 时通过 `osascript` 请求管理员授权，同一时刻只允许一个操作。
-   - 确认原值为关闭后，在请求变更前将待确认标记写入 UserDefaults。区分无归属、已接管和开启待确认，兼容旧布尔标记。明确取消授权或未能启动命令时撤销本次待确认标记。原值已开启或无法读取时不申请禁休眠。电池保护触发、退出或下次启动发现标记时检查恢复结果。重启检测到未完成恢复时，先把涉及系统禁休眠的策略切回锁屏虚拟屏。
+   - 仅完整控制台可选管理员策略。电池保护强制生效，未知供电视为不可用。偏好文件、自动化、后台服务界面和手机均不能发起新的系统级禁休眠。旧版布尔或整数标记仍按原语义恢复。
+   - [SystemSleepGuard](../Apps/CaffeinateMac/System/SystemSleepGuard.swift) 为每次启用生成新的 UUID。应用先持久化标识，用独占文件记录心跳，每 2 秒续期。通过系统授权启动一次独立监护，不安装常驻特权服务。监护只执行应用内固定的操作，使用系统工具的绝对路径，不加载用户目录中的脚本，也不读取心跳文件内容。
+   - 监护使用机器级互斥锁，在授权后再次检查持有进程、心跳文件的所有者和 inode、外接供电、系统原值。确认原值允许休眠后才建立本次系统恢复记录，安装退出处理，再执行 `pmset -a disablesleep 1` 并回读。原值已禁用或未知时不接管。
+   - 持有者退出、撤回请求、心跳超过 12 秒、供电中断或状态不明时停止监护并恢复。恢复最多尝试 5 次，回读确认后才删除系统记录。正常停用无需再次授权。若独立监护也异常结束，应用持有的 UUID 与系统记录共同标识未完成恢复，下次启动先等待旧进程收尾，必要时重新请求恢复授权。未确认恢复前不允许重新启用。
 4. **`SystemMonitor`** 汇总系统遥测。
    - **锁屏状态**：监听 `DistributedNotificationCenter` 的 `com.apple.screenIsLocked` / `com.apple.screenIsUnlocked`，并用 `CGSessionCopyCurrentDictionary()` 的 `CGSSessionScreenIsLocked` 与 `CGSSessionScreenLockedTime` 初始化与校正。
    - **合盖与系统禁休眠状态**：直接从 `IOPMrootDomain` 读取 `AppleClamshellState` 与 `SleepDisabled`。
@@ -207,7 +209,7 @@ flowchart TB
 | 仅关闭界面 | 只有用户明确启用独立后台服务后才允许。服务继续运行，界面不得把此操作标为「退出 Caffeinate」 |
 | 切换为 `.off` 或 `.standard` | 释放虚拟屏并撤销本应用启用的系统禁休眠。标准模式仍按策略持有普通断言 |
 | 解锁 | 在 `.virtualDisplayOnLock` 下释放保活屏与本次挂载的工作屏。双重护盾分别核对虚拟屏与系统设置 |
-| 转为电池且自动恢复开启 | 立即暂停合盖保护、释放虚拟屏、恢复本应用启用的系统禁休眠，重新计算其余断言。不得等待网络 |
+| 转为电池或供电未知 | 管理员策略强制暂停，恢复本应用启用的系统禁休眠。其他策略按电池保护偏好处理，均不等待网络 |
 | 完全退出、注销 | 停止接收操作，撤销定时与自动化，释放断言和虚拟屏，恢复本应用启用的系统禁休眠，检查结果并停止服务。完全退出后不因重连请求自行恢复 |
 
 ### 显示器与电源边界
@@ -223,7 +225,7 @@ flowchart TB
 | [SystemMonitor](../Apps/CaffeinateMac/System/SystemMonitor.swift) 先更新完整采样，[AppState](../Apps/CaffeinateMac/App/AppState.swift) 再按新值统一计算策略 | 系统快捷键、菜单栏和手机锁屏均需验证通知实际顺序 |
 | [VirtualDisplayKeeper](../Apps/CaffeinateMac/System/VirtualDisplayKeeper.swift) 按显示器 ID 检查是否在线。忽略旧实例回调，连续失败最多尝试三次 | 在线状态无法证明 `DesktopMode` 或任务连续性。必须独立验证合盖和零实体屏 |
 | [PowerAssertionManager](../Apps/CaffeinateMac/System/PowerAssertionManager.swift) 独立控制系统、显示器和接电断言 | 实测息屏后本地任务是否继续、拔电后系统断言是否释放 |
-| [SystemSleepController](../Apps/CaffeinateMac/System/SystemSleepController.swift) 区分未知、开启和关闭，重新读取系统值核对变更 | 管理员取消授权、强制退出或第三方同时更改全局设置时仍有风险。验证异常终止与恢复标记一致性 |
+| [SystemSleepController](../Apps/CaffeinateMac/System/SystemSleepController.swift) 区分未知、开启和关闭，重新读取系统值核对变更 | 独立进程恢复已覆盖模拟故障。整机断电、监护同时被强制结束、系统拒绝恢复或第三方并发写入需要现场核对 |
 | iPhone 依据新快照确认锁屏，超时或失联时标记结果未知 | 跨设备核对消息时序、权限、重连和撤销配对。参见[远程交互](UI_DESIGN.md) |
 | 事件在内存中保留最近 60 条，快照携带至多 25 条 | 诊断报告可手动导出。事件流没有自动持久化。不能把诊断文档中的历史日志当成客户端自动采集结果 |
 

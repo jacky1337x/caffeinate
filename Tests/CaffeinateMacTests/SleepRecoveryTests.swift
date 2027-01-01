@@ -231,4 +231,29 @@ struct SleepRecoveryTests {
         #expect(rig.active.error?.contains(sentinel) == false)
         #expect(!SystemSleepControlError.executionFailed(sentinel).localizedDescription.contains(sentinel))
     }
+
+    @Test func ambiguousEnableFailureCannotDiscardAnUnconfirmedChange() async {
+        let rig = SleepFixture()
+        defer { rig.cleanup() }
+        rig.enableFailure = SystemSleepControlError.executionFailed("interrupted")
+        rig.active.request(true)
+        await rig.active.waitUntilSettled()
+        #expect(rig.active.error != nil && rig.active.didEnableSleepDisabledByApp)
+        let restarted = rig.controller()
+        rig.reading = true
+        restarted.request(false)
+        await restarted.waitUntilSettled()
+        #expect(rig.writes == [true, false] && !restarted.didEnableSleepDisabledByApp)
+    }
+
+    @Test func completedGuardDoesNotReclaimAnotherToolsChangeAfterRestart() {
+        let rig = SleepFixture()
+        defer { rig.cleanup() }
+        let key = "caffeinate.sleepDisabledByApp"
+        // A missing privileged journal means either approval never happened
+        // or the guard already confirmed the restore before the app returned.
+        rig.defaults.set(UUID().uuidString, forKey: key)
+        let restored = SystemSleepController(defaults: rig.defaults)
+        #expect(!restored.didEnableSleepDisabledByApp && rig.defaults.object(forKey: key) == nil)
+    }
 }
