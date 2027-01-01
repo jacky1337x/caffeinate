@@ -1,0 +1,2 @@
+"NSLocalNetworkUsageDescription" = "Caffeinate 需要在局域网内发现并加密连接你的 Mac，以同步电源状态并执行一键锁屏。";
+"NSCameraUsageDescription" = "用于扫描 Mac 上 Caffeinate 显示的配对码和中继设置码。";

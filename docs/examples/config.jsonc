@@ -1,0 +1,67 @@
+{
+  // Caffeinate v1。配套 Schema 用于编辑器提示，应用不从网络下载 Schema。
+  "$schema": "./config.schema.json",
+  "version": 1,
+
+  "power": {
+    "keepAwake": true,
+    "keepDisplayAwake": false,
+    "autoRevertOnBattery": true
+  },
+
+  // 锁屏时按供电策略挂载保活屏，不修改系统级禁休眠设置。
+  "clamshell": {
+    "enabled": true,
+    "strategy": "virtualDisplayOnLock",
+    "displayPreset": "keep-alive"
+  },
+
+  // 仅启用局域网。配对记录与凭证不进入配置文件。
+  "network": {
+    "lan": { "enabled": true },
+    "relay": { "enabled": false }
+  },
+
+  // 只保存参数。由用户另行挂载，配置热加载不会创建桌面。
+  "workDisplays": [
+    {
+      "id": "ac9a283e-cfa3-45fd-87ae-209d390287ec",
+      "serial": 1001,
+      "name": "Studio",
+      "width": 3840, "height": 2160,
+      "refreshRate": 60, "hiDPI": true,
+      "rotation": 0, "placement": "right"
+    }
+  ],
+
+  // 对应「自动化」中的两个预设。示例均已停用，启用后所有条件须同时满足。
+  "rules": [
+    {
+      "id": "locked-on-ac",
+      "enabled": false,
+      "priority": 100,
+      "when": { "power": "ac", "locked": true },
+      "set": {
+        "mode": "clamshellShield",
+        "keepDisplayAwake": false,
+        "strategy": "virtualDisplayOnLock"
+      }
+    },
+    {
+      "id": "on-battery",
+      "enabled": false,
+      "priority": 100,
+      "when": { "power": "battery" },
+      "set": { "mode": "off" }
+    }
+  ],
+
+  // 本机性能采样和外部任务上报分别启用，默认都关闭。
+  "monitoring": { "performance": false, "tasks": false },
+
+  // MCP 默认关闭。经 MCP 操作运行中的 Mac 需要同时开启 cli 和 mcp。
+  "interfaces": {
+    "cli": true,
+    "mcp": false
+  }
+}

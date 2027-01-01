@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Caffeinate v1",
+  "description": "Mac 本地设置、自动化规则与本机接口。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "power", "clamshell", "network", "interfaces"],
+  "properties": {
+    "$schema": { "const": "./config.schema.json" },
+    "version": { "type": "integer", "const": 1 },
+    "power": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["keepAwake", "keepDisplayAwake", "autoRevertOnBattery"],
+      "properties": {
+        "keepAwake": { "type": "boolean", "description": "请求系统保持唤醒" },
+        "keepDisplayAwake": { "type": "boolean", "description": "额外阻止显示器空闲息屏" },
+        "autoRevertOnBattery": { "type": "boolean", "description": "使用电池时暂停合盖保护" }
+      }
+    },
+    "clamshell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "strategy", "displayPreset"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "strategy": { "enum": ["virtualDisplayOnLock", "virtualDisplayAlways"] },
+        "displayPreset": { "const": "keep-alive" }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lan", "relay"],
+      "properties": {
+        "lan": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": { "enabled": { "type": "boolean" } }
+        },
+        "relay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean", "default": false, "description": "启用在本机钥匙串中配置的自托管中继线路" }
+          }
+        }
+      }
+    },
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["performance", "tasks"],
+      "properties": {
+        "performance": { "type": "boolean", "default": false },
+        "tasks": { "type": "boolean", "default": false }
+      }
+    },
+    "interfaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cli", "mcp"],
+      "properties": { "cli": { "type": "boolean" }, "mcp": { "type": "boolean", "default": false } }
+    },
+    "workDisplays": {
+      "type": "array", "maxItems": 16, "uniqueItems": true, "default": [],
+      "description": "保存工作屏，不自动挂载。另由应用检查 ID、序列号、总像素与 HiDPI 尺寸。",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "serial", "name", "width", "height", "refreshRate", "hiDPI", "rotation", "placement"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" },
+          "serial": { "type": "integer", "minimum": 2, "maximum": 4294967295 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "width": { "type": "integer", "minimum": 480, "maximum": 8192 },
+          "height": { "type": "integer", "minimum": 480, "maximum": 8192 },
+          "refreshRate": { "enum": [30, 50, 60, 75, 90, 120, 144] },
+          "hiDPI": { "type": "boolean" },
+          "rotation": { "enum": [0, 90, 180, 270] },
+          "placement": { "enum": ["automatic", "left", "right", "above", "below", "mirrorMain"] }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "description": "规则 ID 必须唯一。同优先级且条件可重叠的规则不能对同一字段给出不同结果。应用会额外检查这些跨规则约束。",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "enabled", "priority", "when", "set"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,48}$" },
+          "enabled": { "type": "boolean" },
+          "priority": { "type": "integer", "minimum": 0, "maximum": 1000 },
+          "when": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "power": { "enum": ["ac", "battery"] },
+              "locked": { "type": "boolean" },
+              "lidClosed": { "type": "boolean" },
+              "externalDisplays": { "enum": ["none", "connected"] }
+            }
+          },
+          "set": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "mode": { "enum": ["off", "standard", "clamshellShield"] },
+              "keepDisplayAwake": { "type": "boolean" },
+              "strategy": { "enum": ["virtualDisplayOnLock", "virtualDisplayAlways"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

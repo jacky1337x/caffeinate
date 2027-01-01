@@ -1,0 +1,216 @@
+name: Caffeinate
+options:
+  developmentLanguage: en
+  bundleIdPrefix: com.caffeinate
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Debug
+
+packages:
+  CaffeinateCore:
+    path: Packages/CaffeinateCore
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "3"
+    CODE_SIGN_STYLE: Automatic
+
+settingGroups:
+  MacRelease:
+    configs:
+      Release:
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        DEAD_CODE_STRIPPING: YES
+        SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+        # The local packaging target uses build, so enable the same stripping
+        # that Xcode normally performs only when installing an archive.
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        DEPLOYMENT_POSTPROCESSING: YES
+        STRIP_INSTALLED_PRODUCT: YES
+        STRIP_STYLE: all
+
+targets:
+  CaffeinateMac:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Apps/CaffeinateMac
+        excludes:
+          - "**/*.plist"
+          - "**/*.entitlements"
+      - path: SharedUI
+      - path: SharedMac
+      - path: docs/examples/config.schema.json
+        buildPhase: resources
+      - path: Apps/CaffeinateService/com.caffeinate.mac.session.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
+    dependencies:
+      - target: CaffeinateService
+        embed: true
+        link: false
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+      - target: caff
+        embed: true
+        link: false
+        copy:
+          destination: executables
+      - package: CaffeinateCore
+      - sdk: ServiceManagement.framework
+      - sdk: IOKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreImage.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+    settings:
+      groups: [MacRelease]
+      base:
+        INFOPLIST_FILE: Apps/CaffeinateMac/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Apps/CaffeinateMac/CaffeinateMac.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_NAME: Caffeinate
+        PRODUCT_BUNDLE_IDENTIFIER: com.caffeinate.mac
+        SWIFT_OBJC_BRIDGING_HEADER: Apps/CaffeinateMac/Bridge/CaffeinateMac-Bridging-Header.h
+        COMBINE_HIDPI_IMAGES: YES
+        ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME: AccentColor
+    scheme:
+      testTargets: []
+
+  # A user-session LaunchAgent. Only the coordinator and system components
+  # are shared with the main application, never its windows or app delegate.
+  CaffeinateService:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/CaffeinateService
+        excludes:
+          - "**/*.plist"
+      - path: Apps/CaffeinateMac/App/AppState.swift
+      - path: Apps/CaffeinateMac/System
+      - path: Apps/CaffeinateMac/Resources
+        excludes:
+          - Assets.xcassets
+      - path: SharedMac
+      - path: SharedUI
+      - path: docs/examples/config.schema.json
+        buildPhase: resources
+    dependencies:
+      - package: CaffeinateCore
+      - sdk: AppKit.framework
+      - sdk: ServiceManagement.framework
+      - sdk: IOKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+    settings:
+      groups: [MacRelease]
+      base:
+        INFOPLIST_FILE: Apps/CaffeinateService/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.caffeinate.mac.service
+        SWIFT_OBJC_BRIDGING_HEADER: Apps/CaffeinateMac/Bridge/CaffeinateMac-Bridging-Header.h
+        SKIP_INSTALL: YES
+
+  caff:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Apps/caff
+      - path: SharedMac
+    dependencies:
+      - package: CaffeinateCore
+    settings:
+      groups: [MacRelease]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.caffeinate.cli
+        SKIP_INSTALL: YES
+    scheme: {}
+
+  CaffeinateiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Apps/CaffeinateiOS
+        excludes:
+          - "**/*.plist"
+          - "**/*.entitlements"
+      - path: SharedUI
+    dependencies:
+      - package: CaffeinateCore
+      - sdk: AVFoundation.framework
+      - sdk: Network.framework
+      - sdk: Security.framework
+    settings:
+      base:
+        INFOPLIST_FILE: Apps/CaffeinateiOS/Info.plist
+        CAFFEINATE_PUSH_ENTITLEMENTS: Apps/CaffeinateiOS/CaffeinateiOS.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": "$(CAFFEINATE_PUSH_ENTITLEMENTS)"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_NAME: Caffeinate
+        PRODUCT_BUNDLE_IDENTIFIER: com.caffeinate.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME: AccentColor
+    scheme:
+      testTargets:
+        - CaffeinateiOSUITests
+
+  CaffeinateiOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/CaffeinateiOSUITests
+    dependencies:
+      - target: CaffeinateiOS
+      - package: CaffeinateCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.caffeinate.ios.uitests
+        TEST_TARGET_NAME: CaffeinateiOS
+
+  # Hostless logic tests use the production coordinator with isolated dependencies.
+  CaffeinateMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: SharedMac
+      - path: SharedUI/Resources
+      - path: Tests/CaffeinateMacTests
+      - path: Apps/CaffeinateiOS/App/RemoteStatus.swift
+      - path: Apps/CaffeinateiOS/App/RemoteRoutes.swift
+      - path: Apps/CaffeinateiOS/App/PhoneDiagnostics.swift
+      - path: Apps/CaffeinateiOS/App/PhoneDiagnosticEvents.swift
+      - path: Apps/CaffeinateiOS/App/ContactAlerts.swift
+      - path: Apps/CaffeinateiOS/App/RemoteStore.swift
+      - path: Apps/CaffeinateMac/System
+      - path: Apps/CaffeinateMac/App/AppState.swift
+    dependencies:
+      - package: CaffeinateCore
+      - target: caff
+        link: false
+        embed: false
+      - sdk: AppKit.framework
+      - sdk: IOKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: Security.framework
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.caffeinate.mac.tests
+        SWIFT_OBJC_BRIDGING_HEADER: Apps/CaffeinateMac/Bridge/CaffeinateMac-Bridging-Header.h
+    scheme:
+      testTargets:
+        - CaffeinateMacTests

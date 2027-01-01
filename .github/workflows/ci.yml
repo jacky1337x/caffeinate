@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    name: Swift, macOS and iOS Simulator
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare XcodeGen
+        run: |
+          xcodebuild -version
+          swift --version
+          command -v xcodegen || brew install xcodegen
+          xcodegen --version
+      - name: Test shared package
+        run: make test
+      - name: Test Mac logic and phone routing
+        run: make test-mac
+      - name: Build Mac app with ad hoc signing
+        run: make build-mac
+      - name: Build unsigned iOS simulator app
+        run: make build-ios
+      - name: Verify ad hoc Mac and unsigned iPhone release builds
+        run: make check-release
+      - name: Test packaging with temporary fixtures
+        run: make test-packaging
+
+  relays:
+    name: Go, Cloudflare and Swift interoperability
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Go race checks and encrypted loopback tests
+        run: make test-relay
+      - name: Worker tests, deployment dry runs and local interoperability
+        run: make test-cloudflare

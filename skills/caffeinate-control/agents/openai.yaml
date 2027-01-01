@@ -1,0 +1,4 @@
+interface:
+  display_name: "Caffeinate"
+  short_description: "Check and control a Mac with Caffeinate"
+  default_prompt: "Use $caffeinate-control to explain which settings are keeping this Mac awake."

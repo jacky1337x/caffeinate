@@ -1,0 +1,349 @@
+import CaffeinateCore
+import Foundation
+import Network
+import Testing
+
+/// Run the iPhone connection state machine against real TCP listeners. No
+/// Bonjour discovery, Keychain, system lock requests, or haptics are involved.
+@MainActor
+struct RemoteStoreTests {
+    @MainActor private final class Requests {
+        var commands: [RemoteCommand] = []
+        let (gate, release) = AsyncStream<Void>.makeStream()
+
+        func record(_ command: RemoteCommand) async {
+            commands.append(command)
+            for await _ in gate {}
+        }
+    }
+
+    private func waitFor(_ ready: () -> Bool) async throws {
+        for _ in 0..<250 {
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw CaffeinateClientError.commandTimedOut
+    }
+
+    private func nearby(_ peer: PairedPeer, _ server: CaffeinateServer) throws -> DiscoveredHost {
+        let port = try #require(server.currentPort)
+        return DiscoveredHost(id: peer.id.uuidString, serviceName: peer.name, deviceId: peer.id,
+                              fingerprint: peer.fingerprint,
+                              endpoint: .hostPort(host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port))))
+    }
+
+    @Test func multipleWorkstationsRequireSelectionAndNeverShareControls() async throws {
+        let a = PowerRig(), b = PowerRig()
+        defer { a.app.shutdown(); b.app.shutdown() }
+        let phoneTrust = TrustStore(storage: InMemorySecureStorage())
+        let phone = phoneTrust.localIdentity()
+        let store = RemoteStore(clientName: "Phone", trustStore: phoneTrust, routeStorage: InMemorySecureStorage(),
+                                browseBonjour: false) { _ in }
+        defer { store.disconnect() }
+        var servers: [CaffeinateServer] = []
+        defer { servers.forEach { $0.stop() } }
+        var macs: [PairedPeer] = []
+        var calls: [Requests] = []
+        for rig in [a, b] {
+            let trust = TrustStore(storage: rig.storage)
+            let mac = trust.localIdentity()
+            let sample = rig.app.snapshot
+            let requests = Requests()
+            requests.release.finish()
+            calls.append(requests)
+            let server = CaffeinateServer(serverName: "Same Mac Name", trustStore: trust, advertiseBonjour: false,
+                snapshotProvider: { sample },
+                commandHandler: { command, _ in
+                    await requests.record(command)
+                    return (true, nil, sample)
+                })
+            try server.start(loopbackOnly: true)
+            servers.append(server)
+            try await waitFor { server.currentPort != nil }
+            let paired = await store.pair(rawCode: try server.beginPairingSession().toURIString(),
+                                          overrideHost: "127.0.0.1", overridePort: server.currentPort)
+            try #require(paired)
+            macs.append(try #require(phoneTrust.peer(id: mac.deviceId)))
+            #expect(trust.peer(id: phone.deviceId)?.identityPublicKey == phone.publicKeyData)
+        }
+        try #require(store.pairedPeers.count == 2)
+        #expect(store.snapshot?.deviceId == macs[1].id)
+        await store.lockMacScreen(on: macs[0].id)
+        #expect(calls[0].commands == [.getStatus] && calls[1].commands == [.getStatus])
+        store.disconnect()
+        let restarted = RemoteStore(clientName: "Phone", trustStore: phoneTrust, routeStorage: InMemorySecureStorage(),
+                                    browseBonjour: false) { _ in }
+        defer { restarted.disconnect() }
+        let hostA = try nearby(macs[0], servers[0])
+        let hostB = try nearby(macs[1], servers[1])
+        restarted.updateDiscovery([hostB, hostA])
+        await Task.yield()
+        #expect(restarted.connectionState == .disconnected)
+        await restarted.connect(to: macs[0])
+        try #require(restarted.snapshot?.deviceId == macs[0].id)
+        restarted.updateDiscovery([hostB])
+        restarted.removePeer(macs[1])
+        #expect(restarted.pairedPeers.map(\.id) == [macs[0].id])
+        #expect(restarted.connectedPeer?.id == macs[0].id)
+        await restarted.setAwake(on: macs[0].id, mode: .standard)
+        #expect(calls[0].commands.count == 3 && calls[1].commands.count == 1)
+
+        // A second installation can trust both Macs at once. Revoking it on
+        // one workstation must not drop either of the two unrelated pairings.
+        let secondTrust = TrustStore(storage: InMemorySecureStorage())
+        let second = RemoteStore(clientName: "Phone", trustStore: secondTrust, routeStorage: InMemorySecureStorage(),
+                                 browseBonjour: false) { _ in }
+        defer { second.disconnect() }
+        for server in servers.reversed() {
+            let paired = await second.pair(rawCode: try server.beginPairingSession().toURIString(),
+                                           overrideHost: "127.0.0.1", overridePort: server.currentPort)
+            try #require(paired)
+        }
+        #expect(second.pairedPeers.count == 2)
+        try #require(servers[0].connectedPeers.count == 2)
+        servers[0].revokePeer(id: secondTrust.localIdentity().deviceId)
+        try await waitFor { second.connectedPeer == nil }
+        #expect(servers[0].connectedPeers.map(\.id) == [phone.deviceId])
+        await restarted.refreshStatus()
+        #expect(restarted.snapshot?.deviceId == macs[0].id)
+        second.updateDiscovery([hostB])
+        await second.connect(to: macs[1])
+        #expect(second.snapshot?.deviceId == macs[1].id)
+        #expect(servers[1].connectedPeers.map(\.id) == [secondTrust.localIdentity().deviceId])
+    }
+
+    @Test(arguments: [RemoteRoute.automatic, .privateNetwork])
+    func localDiscoveryRestoresOnlyAutomaticConnections(_ mode: RemoteRoute) async throws {
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        let sample = rig.app.snapshot
+        let trust = TrustStore(storage: rig.storage)
+        let phoneTrust = TrustStore(storage: InMemorySecureStorage())
+        let phone = phoneTrust.localIdentity(), mac = trust.localIdentity()
+        let peer = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData)
+        phoneTrust.upsertPeer(peer)
+        trust.upsertPeer(PairedPeer(id: phone.deviceId, name: "Phone", identityPublicKey: phone.publicKeyData))
+        let requests = Requests()
+        requests.release.finish()
+        func server(acceptsStatus: Bool = true) -> CaffeinateServer {
+            CaffeinateServer(serverName: "Mac", trustStore: trust, advertiseBonjour: false, snapshotProvider: { sample },
+                commandHandler: { command, _ in
+                    await requests.record(command)
+                    return (acceptsStatus, nil, sample)
+                })
+        }
+        let direct = server(), local = server()
+        defer { direct.stop(); local.stop() }
+        try direct.start(loopbackOnly: true)
+        try local.start(loopbackOnly: true)
+        try await waitFor { direct.currentPort != nil && local.currentPort != nil }
+        let store = RemoteStore(clientName: "Phone", trustStore: phoneTrust, routeStorage: InMemorySecureStorage(),
+                                browseBonjour: false) { _ in }
+        defer { store.disconnect() }
+        var draft = RemoteRouteDraft()
+        draft.useDirect = true
+        draft.host = "127.0.0.1"
+        draft.port = String(try #require(direct.currentPort))
+        draft.mode = mode
+        try store.saveRoutes(draft, for: peer)
+        await store.connect(to: peer)
+        try #require(store.currentRoute == .privateNetwork && store.snapshot?.deviceId == peer.id)
+        await store.setAwake(on: peer.id, mode: .standard)
+        if mode == .automatic {
+            let unusable = server(acceptsStatus: false)
+            defer { unusable.stop() }
+            try unusable.start(loopbackOnly: true)
+            try await waitFor { unusable.currentPort != nil }
+            store.updateDiscovery([try nearby(peer, unusable)])
+            try await waitFor { requests.commands.count == 3 && unusable.connectedPeers.isEmpty }
+            #expect(store.currentRoute == .privateNetwork && store.snapshot?.deviceId == peer.id)
+            #expect(!direct.connectedPeers.isEmpty)
+            store.updateDiscovery([])
+        }
+        store.updateDiscovery([try nearby(peer, local)])
+        if mode == .automatic {
+            try await waitFor { store.currentRoute == .local && store.connectedPeer?.id == peer.id }
+            try await waitFor { direct.connectedPeers.isEmpty }
+            #expect(requests.commands.count == 4 && requests.commands.last == .getStatus)
+        } else {
+            try await Task.sleep(for: .milliseconds(350))
+            #expect(store.currentRoute == .privateNetwork && local.connectedPeers.isEmpty)
+            #expect(requests.commands.count == 2)
+        }
+    }
+
+    /// Opt in explicitly. Both device identities are temporary. The first
+    /// endpoint is a stopped local listener and receives only synthetic data.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CAFFEINATE_HOSTED_TEST_FILE"] != nil))
+    func unavailableRelayFallsThroughToHostedThenReturnsToLAN() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["CAFFEINATE_HOSTED_TEST_FILE"])
+        let json = try Data(contentsOf: URL(fileURLWithPath: path))
+        let credentials = try JSONDecoder().decode([String: String].self, from: json)
+        let config = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
+            token: try #require(credentials["CAFFEINATE_RELAY_TOKEN"]), secret: RelayConfiguration.generateSecret())
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        let sample = rig.app.snapshot
+        let trust = TrustStore(storage: rig.storage), phoneTrust = TrustStore(storage: InMemorySecureStorage())
+        let mac = trust.localIdentity(), phone = phoneTrust.localIdentity()
+        let peer = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData)
+        let client = PairedPeer(id: phone.deviceId, name: "Phone", identityPublicKey: phone.publicKeyData)
+        trust.upsertPeer(client)
+        phoneTrust.upsertPeer(peer)
+        let calls = Requests()
+        calls.release.finish()
+        let (registered, signal) = AsyncStream<Void>.makeStream()
+        let server = CaffeinateServer(serverName: "Mac", trustStore: trust, advertiseBonjour: false,
+            snapshotProvider: { sample }, commandHandler: { command, _ in
+                await calls.record(command)
+                return (true, nil, sample)
+            }, callbacks: .init(onRelayStateChanged: { _, state in
+                if state == .waiting { signal.finish() }
+            }))
+        defer { server.stop() }
+        try server.start(loopbackOnly: true)
+        try await waitFor { server.currentPort != nil }
+        let stopped = try #require(server.currentPort)
+        server.stopListening()
+        try server.configureRelays([RelayRoute(configuration: config)], for: client.id)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(15))
+            signal.finish()
+        }
+        for await _ in registered {}
+        timeout.cancel()
+        let store = RemoteStore(clientName: "Test Phone", trustStore: phoneTrust, routeStorage: InMemorySecureStorage(),
+                                browseBonjour: false) { _ in }
+        defer { store.disconnect() }
+        var draft = RemoteRouteDraft()
+        draft.useRelay = true
+        draft.hostedSetupCode = try config.hostedSetupCode(mac: mac, phone: client)
+        draft.addRelay()
+        draft.relays[0].endpoint = "wss://127.0.0.1:\(stopped)/v1/relay"
+        draft.relays[0].token = UUID().uuidString
+        draft.relays[0].secret = RelayConfiguration.generateSecret()
+        try store.saveRoutes(draft, for: peer)
+        await store.connect(to: peer)
+        try #require(store.currentRelayHost == "caff.o.ke" && store.snapshot?.deviceId == peer.id)
+        #expect(store.diagnostics.entries.filter { $0.event == .connection && $0.outcome == .started }.count == 2)
+        try server.start(loopbackOnly: true)
+        try await waitFor { server.currentPort != nil }
+        store.updateDiscovery([try nearby(peer, server)])
+        try await waitFor { store.currentRoute == .local && store.connectedPeer?.id == peer.id }
+        #expect(store.currentRelayHost == nil && calls.commands == [.getStatus, .getStatus])
+        store.updateDiscovery([])
+        server.stopListening()
+        for _ in 0..<200 where store.currentRelayHost != "caff.o.ke" || store.connectedPeer == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(store.currentRelayHost == "caff.o.ke" && store.connectedPeer?.id == peer.id)
+        #expect(calls.commands == [.getStatus, .getStatus, .getStatus])
+    }
+
+    @Test(arguments: [false, true])
+    func automaticRouteOnlyFallsBackAfterTransportFailure(authenticationFailure: Bool) async throws {
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        let sample = rig.app.snapshot
+        let macTrust = TrustStore(storage: rig.storage)
+        let phoneTrust = TrustStore(storage: InMemorySecureStorage())
+        let phone = phoneTrust.localIdentity()
+        let mac = macTrust.localIdentity()
+        macTrust.upsertPeer(PairedPeer(id: phone.deviceId, name: "Phone", identityPublicKey: phone.publicKeyData))
+
+        let requests = Requests()
+        defer { requests.release.finish() }
+        func server(using trust: TrustStore) -> CaffeinateServer {
+            CaffeinateServer(serverName: "Mac", trustStore: trust, advertiseBonjour: false,
+                snapshotProvider: { sample },
+                commandHandler: { command, _ in
+                    await requests.record(command)
+                    return (true, nil, sample)
+                })
+        }
+
+        let local = server(using: TrustStore(storage: InMemorySecureStorage()))
+        let direct = server(using: macTrust)
+        defer { local.stop(); direct.stop() }
+        try local.start(loopbackOnly: true)
+        try direct.start(loopbackOnly: true)
+        try await waitFor { local.currentPort != nil && direct.currentPort != nil }
+        let oldPort = try #require(local.currentPort)
+        let privatePort = try #require(direct.currentPort)
+        if !authenticationFailure { local.stopListening() }
+        let peer = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData,
+                              lastHost: "127.0.0.1", lastPort: oldPort)
+        phoneTrust.upsertPeer(peer)
+        let storage = InMemorySecureStorage()
+        let store = RemoteStore(clientName: "Phone", trustStore: phoneTrust, routeStorage: storage) { _ in }
+        defer { store.disconnect() }
+        var draft = RemoteRouteDraft()
+        draft.useDirect = true
+        draft.host = "127.0.0.1"
+        draft.port = String(privatePort)
+        try store.saveRoutes(draft, for: peer)
+        let connect = Task { await store.connect(to: peer) }
+        if authenticationFailure {
+            try await waitFor { store.errorMessage != nil || !requests.commands.isEmpty }
+            #expect(store.connectedPeer == nil && store.snapshot == nil && !store.retrying)
+            #expect(requests.commands.isEmpty && direct.connectedPeers.isEmpty)
+            #expect(store.errorMessage != nil)
+            return
+        }
+
+        try await waitFor { !requests.commands.isEmpty }
+        #expect(store.currentRoute == .privateNetwork)
+        #expect(store.snapshot == nil && store.connectedPeer == nil)
+        await store.lockMacScreen(on: peer.id)
+        #expect(requests.commands == [.getStatus])
+        requests.release.finish()
+        await connect.value
+        #expect(store.connectedPeer?.id == peer.id && store.snapshot?.deviceId == peer.id)
+        #expect(phoneTrust.peer(id: peer.id)?.lastPort == oldPort)
+        store.handleSceneEnteredBackground()
+        #expect(store.connectedPeer == nil && store.snapshot == nil && store.currentRoute == nil)
+        #expect(store.lastReport?.deviceID == peer.id)
+        await store.connect(to: peer)
+        #expect(requests.commands == [.getStatus])
+        store.removePeer(peer)
+        #expect(store.lastReport == nil && store.pairedPeers.isEmpty)
+        #expect(try RemoteRouteStore(storage: storage).load(peer) == .standard)
+    }
+
+    @Test func interruptedCommandIsUnknownAndExportContainsNoPeerOrInput() async throws {
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        let sample = rig.app.snapshot
+        let trust = TrustStore(storage: rig.storage)
+        let requests = Requests()
+        let server = CaffeinateServer(serverName: "Example-Private-Host", trustStore: trust,
+            advertiseBonjour: false, snapshotProvider: { sample }, commandHandler: { command, _ in
+                if command != .getStatus { await requests.record(command) }
+                return (true, nil, sample)
+            })
+        defer { requests.release.finish(); server.stop() }
+        try server.start(loopbackOnly: true)
+        try await waitFor { server.currentPort != nil }
+        let log = PhoneDiagnostics()
+        let store = RemoteStore(clientName: "Example-Private-Phone", trustStore: TrustStore(storage: InMemorySecureStorage()),
+                                routeStorage: InMemorySecureStorage(), browseBonjour: false, diagnostics: log) { _ in }
+        defer { store.disconnect() }
+        let payload = server.beginPairingSession()
+        let code = try payload.toURIString()
+        let paired = await store.pair(rawCode: code, overrideHost: "127.0.0.1", overridePort: server.currentPort)
+        try #require(paired)
+        let send = Task { await store.setAwake(on: sample.deviceId, mode: .standard) }
+        try await waitFor { requests.commands.count == 1 }
+        store.handleSceneEnteredBackground()
+        requests.release.finish()
+        await send.value
+        let changes = log.entries.filter { $0.event == .awake }
+        #expect(changes.map(\.outcome) == [.started, .unknown])
+        #expect(changes.last?.reason == .closed && changes.last?.route == .privateNetwork)
+        let report = String(decoding: try log.report(), as: UTF8.self)
+        for value in [code, payload.fingerprint, payload.serverId.uuidString, "Example-Private-", "127.0.0.1",
+                      payload.pairingSecret.base64EncodedString(), payload.serverIdentityPublicKey.base64EncodedString()] {
+            #expect(!report.contains(value))
+        }
+    }
+}
