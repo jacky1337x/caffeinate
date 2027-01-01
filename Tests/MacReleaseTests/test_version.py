@@ -11,6 +11,14 @@ BASE = 'settings:\n  base:\n    MARKETING_VERSION: "1.9.8"\n    CURRENT_PROJECT_
 
 
 class VersionTests(unittest.TestCase):
+    def test_version_and_build_are_separate(self):
+        with patch.object(version, "PROJECT") as project, patch.dict("os.environ", {}, clear=True):
+            project.read_text.return_value = BASE
+            for flags, expected in [([], "1.9.8"), (["--tag"], "v1.9.8"), (["--build"], 42)]:
+                with patch("sys.argv", ["version.py", *flags]), patch("builtins.print") as output:
+                    version.main()
+                    output.assert_called_once_with(expected)
+
     def test_bump_increments_build_even_across_major_versions(self):
         for part, expected in [("build", "1.9.8"), ("patch", "1.9.9"),
                                ("minor", "1.10.0"), ("major", "2.0.0")]:

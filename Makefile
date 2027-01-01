@@ -8,7 +8,7 @@ MAC_APP   := $(DERIVED)/Build/Products/Debug/Caffeinate.app
 .PHONY: test-go test-go-interop test-worker test-worker-interop
 
 version:
-	python3 -IB scripts/version.py
+	@python3 -IB scripts/version.py
 
 bump-build bump-patch bump-minor bump-major:
 	python3 -IB scripts/version.py --bump $(@:bump-%=%)

@@ -37,6 +37,14 @@ final class StatusBarController: NSObject {
     private let statusItem: NSStatusItem
     private let popover: NSPopover
     private var eventMonitor: Any?
+    private lazy var hosting = NSHostingController(rootView: MenuBarPopoverView(
+        appState: appState,
+        onOpenDashboard: { [weak self] in
+            self?.closePopover()
+            self?.onOpenDashboard()
+        },
+        onHeightChange: { [weak self] in self?.resizePanel(to: $0) }
+    ))
 
     init(
         appState: AppState,
@@ -58,15 +66,14 @@ final class StatusBarController: NSObject {
 
     func invalidate() {
         closePopover()
+        NotificationCenter.default.removeObserver(self)
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
     func showPopover() {
         guard let button = statusItem.button else { return }
         if !popover.isShown {
-            if let view = popover.contentViewController?.view {
-                resizePanel(to: view.fittingSize.height)
-            }
+            updatePanelSize()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
             installOutsideClickMonitor()
@@ -84,19 +91,24 @@ final class StatusBarController: NSObject {
         popover.behavior = .transient
         popover.animates = true
 
-        let rootView = MenuBarPopoverView(
-            appState: appState,
-            onOpenDashboard: { [weak self] in
-                self?.closePopover()
-                self?.onOpenDashboard()
-            }
-        )
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in
-            self?.resizePanel(to: height)
-        }
-        let hosting = NSHostingController(rootView: rootView)
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    @objc private func screenParametersChanged() {
+        if popover.isShown { updatePanelSize() }
+    }
+
+    private func updatePanelSize() {
+        // A status item can be opened on a different display each time.
+        // visibleFrame already excludes the menu bar and Dock. Leave room
+        // for the popover arrow and a small gap at the bottom.
+        let screen = statusItem.button?.window?.screen ?? NSScreen.main
+        let limit = screen.map { max(1, floor($0.visibleFrame.height) - 24) }
+        if hosting.rootView.maximumHeight != limit { hosting.rootView.maximumHeight = limit }
+        resizePanel(to: hosting.view.fittingSize.height)
     }
 
     // A timer or the layout editor can change the intrinsic height while the

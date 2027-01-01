@@ -83,7 +83,7 @@ def main():
     if args.tag or args.build:
         print("v" + version if args.tag else build)
         return
-    print(f"{version} ({build})")
+    print(version)
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"version={version}\nbuild={build}", file=output)

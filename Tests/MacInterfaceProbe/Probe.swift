@@ -55,13 +55,23 @@ struct MacInterfaceProbe {
             PairedPeer(id: UUID(), name: name, identityPublicKey: DeviceIdentity().publicKeyData)
         }
         for phone in phones { trust.upsertPeer(phone) }
+        var ticks: UInt32 = 0
+        var busy: UInt32 = 0
+        let performance = PerformanceMonitor {
+            ticks += 100
+            busy += [12, 16, 23, 11, 10, 17, 14][Int(ticks / 100) % 7]
+            let bytes = UInt64(busy)
+            return .init(cpu: .init(user: busy, system: 0, idle: ticks - busy, nice: 0),
+                         usedMemoryBytes: 114_640_000_000, totalMemoryBytes: 137_438_953_472,
+                         interfaces: [1: .init(received: bytes * 6_000, sent: bytes * 1_000)])
+        }
         let state = AppState(defaults: defaults, hostName: "MacBook Pro", configFile: file,
             storage: storage, loopbackOnly: true, monitor: monitor,
             assertions: PowerAssertionManager(acquire: { _, _ in 1 }, release: { _ in }),
             keeper: VirtualDisplayKeeper(create: { _ in nil }, online: { _ in false }),
             workDisplays: WorkDisplayManager(driver: .init(create: { _, _ in nil }, online: { _, _ in false },
                                                           configure: { _, _ in false }, observe: { _ in nil })),
-            performance: PerformanceMonitor { .init() },
+            performance: performance,
             notifications: MonitorNotifications(defaults: defaults, readPermission: { .notRequested }),
             startup: startup,
             sleep: SystemSleepController(defaults: defaults, read: { false }, writeSynchronously: { _ in }, write: { _ in }),
@@ -98,6 +108,7 @@ struct MacInterfaceProbe {
         precondition(state.expiresAt == nil)
         try await popover(state, "Panel-shield-" + language)
         try await popover(state, "Panel-shield-dark-" + language)
+        try await verifyPanelHeight(state, language: language)
         precondition(state.setAwakeMode(.standard))
         try await popover(state, "Panel-standard-" + language)
         try await capture(DashboardWindowView(appState: state), "Untimed-" + language, 900, 650)
@@ -223,6 +234,64 @@ struct MacInterfaceProbe {
             strip.addSubview(button)
         }
         try save(strip, dark ? "Status-dark-icons" : "Status-icons")
+    }
+
+    /// Reproduce a timer, telemetry and live performance on one panel. Use
+    /// the same host throughout so shrinking must also remove the scroller.
+    static func verifyPanelHeight(_ state: AppState, language: String) async throws {
+        let original = state.layouts.panel
+        let sampling = state.performanceEnabled
+        defer {
+            state.layouts.save(original)
+            state.setMonitoring(.performance, enabled: sampling)
+        }
+        state.setMonitoring(.performance, enabled: true)
+        precondition(state.performanceEnabled)
+        let now = Date(), instant = ContinuousClock.now
+        for offset in stride(from: -118, through: 0, by: 2) {
+            state.performance.sample(now: now.addingTimeInterval(Double(offset)), instant: instant + .seconds(offset))
+        }
+        var layout = WorkspaceLayout(.panel)
+        state.layouts.save(layout)
+        var reportedHeight: CGFloat = 0
+        let panel = MenuBarPopoverView(appState: state, onOpenDashboard: {}, maximumHeight: 900,
+                                       onHeightChange: { reportedHeight = $0 })
+        let host = NSHostingController(rootView: panel)
+        host.sizingOptions = [.preferredContentSize]
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.view.fittingSize),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = .init(named: .aqua)
+        window.contentViewController = host
+        defer { window.close() }
+
+        func hasScrollView(_ view: NSView) -> Bool {
+            view is NSScrollView || view.subviews.contains(where: hasScrollView)
+        }
+        func measure(scrolling: Bool) async throws -> CGFloat {
+            try await Task.sleep(for: .milliseconds(150))
+            window.setContentSize(host.view.fittingSize)
+            host.view.layoutSubtreeIfNeeded()
+            precondition(host.view.bounds.width == MenuBarPopoverView.width)
+            precondition(ceil(reportedHeight) == host.view.bounds.height)
+            precondition(hasScrollView(host.view) == scrolling)
+            return host.view.bounds.height
+        }
+        let compact = try await measure(scrolling: false)
+        layout.add(.performance)
+        state.layouts.save(layout)
+        let full = try await measure(scrolling: false)
+        precondition(full > compact && full < 900)
+        try save(host.view, "Panel-performance-" + language)
+        host.rootView.maximumHeight = full - 48
+        let limited = try await measure(scrolling: true)
+        precondition(limited == full - 48)
+        host.rootView.maximumHeight = 900
+        let expanded = try await measure(scrolling: false)
+        precondition(expanded == full)
+        state.layouts.save(original)
+        let restored = try await measure(scrolling: false)
+        precondition(restored == compact)
     }
 
     static func popover(_ state: AppState, _ name: String) async throws {

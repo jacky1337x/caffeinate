@@ -34,14 +34,14 @@ codesign --verify --deep --strict "$app"
 
 ## 维护版本
 
-[project.yml](../project.yml) 的 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION` 分别控制发行版本与构建号，Mac、内嵌服务和 iPhone 共用。运行 `make version` 查看当前值。使用以下命令之一更新，提交前检查差异。
+[project.yml](../project.yml) 的 `MARKETING_VERSION` 和 `CURRENT_PROJECT_VERSION` 分别控制发行版本与构建号，Mac、内嵌服务和 iPhone 共用。运行 `make version` 查看发行版本。内部构建号通过 `python3 -IB scripts/version.py --build` 单独读取，保留在包元数据、归档文件名和 CI 输出中。使用以下命令之一更新，提交前检查差异。
 
-| 命令 | 变更示例 |
-| --- | --- |
-| `make bump-build` | `1.0.0 (4)` → `1.0.0 (5)`，仅更新内测构建 |
-| `make bump-patch` | `1.0.0 (4)` → `1.0.1 (5)`，兼容性修复 |
-| `make bump-minor` | `1.0.0 (4)` → `1.1.0 (5)`，新增兼容功能 |
-| `make bump-major` | `1.0.0 (4)` → `2.0.0 (5)`，不兼容变更 |
+| 命令 | 从 1.0.0 升级后的版本 | 用途 |
+| --- | --- | --- |
+| `make bump-build` | `1.0.0` | 仅更新内测构建 |
+| `make bump-patch` | `1.0.1` | 兼容性修复 |
+| `make bump-minor` | `1.1.0` | 新增兼容功能 |
+| `make bump-major` | `2.0.0` | 不兼容变更 |
 
 构建号跨版本递增。运行 `make package-unsigned` 复验打包，输出到 `dist/github/`。该目录必须为空或尚未创建，避免误用旧包。需要保留历史输出时先将旧目录移到别处。
 

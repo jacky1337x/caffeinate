@@ -158,7 +158,7 @@ Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管
 | [本地归档](MAC_RELEASE.md) | `make package-mac` 生成临时签名 ZIP 及校验文件，重新解压核对程序、内嵌服务与 CLI。使用 `make test-packaging` 复验离线打包与公证状态处理 |
 | [Release 检查](../scripts/check-release.sh) | `make check-release` 通过。Mac arm64 临时签名和 iPhoneOS arm64 未签名产物已构建。已核对 Bonjour、隐私声明、APNs 权限输入、Mac 签名、内嵌服务与启动描述、caff、Schema 和三种语言资源。临时配置初始化、校验与预览未改用户配置 |
 
-**分发验证。** Mac 1.0.0 (4) 已完成 [Developer ID 签名、Apple 公证和票据装订](MAC_RELEASE.md)，最终归档解压后通过 Gatekeeper 检查。iOS 内部测试构建 4 的分发签名已验证。上传前须检查导出 IPA 中应用的实际签名含有 `aps-environment = production`，仅核对工程设置或描述文件无法发现导出时遗漏的权限。
+**分发验证。** Mac 1.0.0 的第 4 次构建已完成 [Developer ID 签名、Apple 公证和票据装订](MAC_RELEASE.md)，最终归档解压后通过 Gatekeeper 检查。iOS 内部测试构建 4 的分发签名已验证。上传前须检查导出 IPA 中应用的实际签名含有 `aps-environment = production`，仅核对工程设置或描述文件无法发现导出时遗漏的权限。
 
 **仍需实机验收。** 使用实际签名和安装位置，检查私有接口兼容性、登录项批准、系统侧撤销、重新登录、隐藏图标后从访达重开、通知送达、快速切换用户与注销。按 T1–T9 记录虚拟屏、断电和授权恢复。模拟持有者退出、心跳超时、租约撤回、授权迟到、恢复失败和中断后重试均已覆盖。管理员授权面板与实际系统设置的联动仍需在受控设备实测。外部工具同时写入全局设置时无法仅凭读数判定归属。
 

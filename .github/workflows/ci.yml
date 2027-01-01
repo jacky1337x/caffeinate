@@ -137,5 +137,5 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" "$mac" "$ios" SHA256SUMS \
-            --verify-tag --title "Caffeinate $VERSION ($BUILD)" --generate-notes \
+            --verify-tag --title "Caffeinate $VERSION" --generate-notes \
             --notes "本次发布提供无签名的 Apple 芯片 Mac ZIP 和 iPhone IPA。Mac 需在本机签名，iOS 需使用自己的签名与描述文件。请先核对 SHA256SUMS。[安装与验证说明]($GITHUB_SERVER_URL/$GH_REPO/blob/$GITHUB_REF_NAME/docs/RELEASES.md)"

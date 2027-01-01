@@ -7,6 +7,8 @@ struct MenuBarPopoverView: View {
     static let width: CGFloat = 376
     @Bindable var appState: AppState
     let onOpenDashboard: () -> Void
+    var maximumHeight: CGFloat?
+    var onHeightChange: (CGFloat) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft: WorkspaceLayout?
@@ -51,16 +53,18 @@ struct MenuBarPopoverView: View {
                 ViewThatFits(in: .vertical) {
                     modules.fixedSize(horizontal: false, vertical: true)
                     ScrollView { modules.padding(.trailing, 8) }
-                        .frame(height: 222)
                 }
-                .frame(maxHeight: 222)
             }
             Divider()
             footer
         }
         .padding(16)
         .frame(width: Self.width)
+        // Limit the entire panel. SwiftUI gives the modules whatever space
+        // remains after measuring the controls, warnings and footer.
+        .frame(maxHeight: maximumHeight)
         .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeightChange($0) }
         .onDisappear {
             draft = nil
             timerVisibilityOverride = nil
