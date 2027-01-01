@@ -22,7 +22,7 @@
 | [工程生成](../project.yml) | 连续生成工程后，工程文件、两端 Info.plist 和 Mac entitlements 的校验值保持一致。两个产物都有应用图标、Bonjour、局域网说明，Mac 保留菜单栏声明，iOS 保留相机说明 |
 | [语言资源](../SharedUI/Resources/) | 应用的 801 条和共享包的 101 条文案均有英语、简体中文、繁体中文。独立程序加载 Mac 构建资源验证了 `en-US`、`zh-CN`、`zh-TW` 和 `zh-HK` 的语言匹配，以及仅有法语偏好时回退到英语 |
 | [共享包测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/) | 截至 2027-01-01，含托管配置码、并行登记多条中继和公网加密中继互通在内共 37 项通过。五项真实 TCP 环回测试覆盖配对、立即重连、回执中断后无重发、撤销配对、工作屏控制和监控摘要开关。命令使用模拟 Mac 状态 |
-| [无宿主测试](../Tests/CaffeinateMacTests/) | 截至 2027-01-01，222 项通过（含主动启用的公网切换测试）。覆盖多设备和多条中继、双屏断开、供电与退出、虚拟屏、授权延迟、离线摘要、诊断报告、多语言资源以及 [iPhone 日志](../Tests/CaffeinateMacTests/PhoneDiagnosticsTests.swift)的保留期限、清空、隐私和错误分类 |
+| [无宿主测试](../Tests/CaffeinateMacTests/) | 截至 2027-01-01，223 项通过（含主动启用的公网切换测试）。覆盖配对和局域网发现去重、多设备和多条中继、双屏断开、供电与退出、虚拟屏、授权延迟、离线摘要、诊断报告、多语言资源以及 [iPhone 日志](../Tests/CaffeinateMacTests/PhoneDiagnosticsTests.swift)的保留期限、清空、隐私和错误分类 |
 | [iOS 界面测试](../Tests/CaffeinateiOSUITests/CaffeinateiOSUITests.swift) | iOS 27.3 的 iPhone 15 Pro 浅色和 iPhone SE（第 3 代）深色模拟器各运行六项 XCUITest。覆盖多工作站配对与切换、中继排序、托管设置码校验、三种语言、配对输入、相机不可用、加密回环配对、定时、模拟锁屏、回前台不重复指令、断线只读摘要和日志导出。仅 Debug 模拟器在测试标记生效时使用临时身份并跳过 Bonjour 浏览。 |
 | [日志导出](../scripts/test-ios.sh) | 在临时模拟器制造配对错误，重启后核对原因分类及敏感输入是否已排除，保存到系统「文件」，打开分享面板并验证清空。删除模拟器前逐字节比较保存的 JSON 和应用内预览。 |
 | [主屏图标](../Tests/CaffeinateiOSUITests/HomePreview.swift) | 在独立的 iPhone 15 Pro 模拟器切换默认、深色、透明和色调外观。每种外观保存主屏与图标截图。 |

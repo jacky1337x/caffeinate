@@ -137,19 +137,18 @@ struct RootView: View {
                 }
             }
 
-            Section {
-                if store.discoveredHosts.isEmpty {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(String(localized: "Looking for Macs on the local network using Bonjour…"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    ForEach(store.discoveredHosts) { host in
-                        let paired = host.deviceId.flatMap { id in
-                            store.pairedPeers.first(where: { $0.id == id })
+            let nearby = store.unpairedHosts
+            if !nearby.isEmpty || store.pairedPeers.isEmpty {
+                Section(String(localized: "Nearby Macs")) {
+                    if nearby.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text(String(localized: "Looking for Macs on the local network using Bonjour…"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                         }
+                    }
+                    ForEach(nearby) { host in
                         HStack(spacing: 12) {
                             Image(systemName: "desktopcomputer")
                                 .foregroundStyle(CaffeinateTheme.shieldIndigo)
@@ -164,24 +163,14 @@ struct RootView: View {
                                 }
                             }
                             Spacer()
-                            if let paired {
-                                Button(String(localized: "Connect")) {
-                                    Task { await store.connect(to: paired) }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
-                            } else {
-                                Button(String(localized: "Pair")) {
-                                    showingPairingSheet = true
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
+                            Button(String(localized: "Pair")) {
+                                showingPairingSheet = true
                             }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
                     }
                 }
-            } header: {
-                Text(String(localized: "Nearby Macs"))
             }
 
             if store.pairedPeers.isEmpty {

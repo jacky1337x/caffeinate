@@ -508,6 +508,23 @@ final class RemoteStore {
         discoveredHosts.contains(where: { $0.deviceId == peer.id })
     }
 
+    /// Only filter the pairing list. The complete Bonjour results still drive
+    /// LAN reachability and automatic handoff for already trusted Macs.
+    var unpairedHosts: [DiscoveredHost] {
+        var knownIDs = Set(pairedPeers.map(\.id))
+        var rowIDs = Set<String>()
+        return discoveredHosts.filter { host in
+            if let id = host.deviceId {
+                guard knownIDs.insert(id).inserted else { return false }
+            } else if let fingerprint = host.fingerprint,
+                      pairedPeers.contains(where: { $0.fingerprint == fingerprint }) {
+                // A partial TXT record is only a display hint, never a trust decision.
+                return false
+            }
+            return rowIDs.insert(host.id).inserted
+        }
+    }
+
     // MARK: - Encrypted Remote Commands
 
     func refreshStatus() async {

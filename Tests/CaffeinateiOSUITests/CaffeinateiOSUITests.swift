@@ -5,10 +5,11 @@ import UniformTypeIdentifiers
 /// Run on a disposable simulator. No test code or credentials enter the app bundle.
 @MainActor
 final class CaffeinateiOSUITests: XCTestCase {
-    private func launch(language: String = "en") -> XCUIApplication {
+    private func launch(language: String = "en", discoverPaired: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["CAFFEINATE_UI_TEST_LOOPBACK"] = "1"
+        if discoverPaired { app.launchEnvironment["CAFFEINATE_UI_TEST_DISCOVER_PAIRED"] = "1" }
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : language]
         app.launch()
         XCTAssertTrue(app.navigationBars["Caffeinate"].waitForExistence(timeout: 15))
@@ -188,7 +189,7 @@ final class CaffeinateiOSUITests: XCTestCase {
         let first = SimulatedMac(name: "Home Mac")
         let second = SimulatedMac(name: "Office Mac")
         defer { first.stop(); second.stop() }
-        let app = launch()
+        let app = launch(discoverPaired: true)
         for (mac, name) in [(first, "Home Mac"), (second, "Office Mac")] {
             openManualPairing(app)
             fillCode(try await mac.start(), in: app)
@@ -198,7 +199,11 @@ final class CaffeinateiOSUITests: XCTestCase {
         app.buttons["mac.switch"].tap()
         let home = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Home Mac")).firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.label.contains("On the local network"))
+        XCTAssertFalse(app.buttons["Connect"].exists)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Office Mac")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Nearby Macs"].exists)
+        XCTAssertFalse(app.staticTexts["Looking for Macs on the local network using Bonjour…"].exists)
         capture(app, "Workstations-en")
         home.tap()
         XCTAssertTrue(app.navigationBars["Home Mac"].waitForExistence(timeout: 15))

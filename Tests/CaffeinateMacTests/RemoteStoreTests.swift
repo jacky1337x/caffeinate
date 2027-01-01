@@ -32,6 +32,32 @@ struct RemoteStoreTests {
                               endpoint: .hostPort(host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port))))
     }
 
+    @Test func discoveryShowsOnlyNewMacsAndKeepsPairedEndpointsForRouting() {
+        let trust = TrustStore(storage: InMemorySecureStorage())
+        let peer = PairedPeer(id: UUID(), name: "Studio", identityPublicKey: DeviceIdentity().publicKeyData)
+        trust.upsertPeer(peer)
+        let store = RemoteStore(clientName: "Phone", trustStore: trust, routeStorage: InMemorySecureStorage(),
+                                browseBonjour: false) { _ in }
+        store.disconnect() // Stay on the workstation picker.
+        func result(_ id: UUID?, _ fingerprint: String?, _ port: NWEndpoint.Port) -> DiscoveredHost {
+            DiscoveredHost(id: id?.uuidString ?? "service-\(port)", serviceName: peer.name,
+                           deviceId: id, fingerprint: fingerprint, endpoint: .hostPort(host: "127.0.0.1", port: port))
+        }
+        let paired = result(peer.id, peer.fingerprint, 4040)
+        let alternate = result(peer.id, peer.fingerprint, 4041)
+        let partial = result(nil, peer.fingerprint, 4042)
+        let sameName = result(UUID(), "0000-1111-2222-3333", 4043)
+        store.updateDiscovery([paired, alternate, partial])
+        #expect(store.unpairedHosts.isEmpty && store.isPeerDiscovered(peer))
+        #expect(store.discoveredHosts.first?.endpoint == paired.endpoint)
+        store.updateDiscovery([sameName, paired, sameName])
+        #expect(store.unpairedHosts == [sameName])
+        store.removePeer(peer)
+        #expect(store.unpairedHosts == [sameName, paired])
+        store.updateDiscovery([])
+        #expect(store.unpairedHosts.isEmpty && !store.isPeerDiscovered(peer))
+    }
+
     @Test func multipleWorkstationsRequireSelectionAndNeverShareControls() async throws {
         let a = PowerRig(), b = PowerRig()
         defer { a.app.shutdown(); b.app.shutdown() }
