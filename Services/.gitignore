@@ -1,0 +1,14 @@
+.DS_Store
+build/
+*.token
+*.p8
+*.p12
+*.pem
+*.key
+.env
+.env.*
+secrets*.json
+production.json
+alerts.json
+relay/relay
+relay/caffeinate-relay
