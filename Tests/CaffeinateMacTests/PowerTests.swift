@@ -4,6 +4,16 @@ import Testing
 
 @MainActor
 struct PowerTests {
+    // Timeout and retry jobs start on the main actor after the test yields.
+    // Wait for their observable result instead of racing a second timer.
+    private func waitUntil(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready() {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     @Test func systemLockAndPowerTransitions() {
         let rig = PowerRig()
         defer { rig.app.shutdown() }
@@ -34,7 +44,7 @@ struct PowerTests {
         rig.lockAccepted = true
         #expect(rig.app.lockScreen(triggeredBy: "phone"))
         #expect(rig.keeper.isActive && !rig.app.snapshot.isScreenLocked)
-        try await Task.sleep(for: .milliseconds(40))
+        try await waitUntil { !rig.app.isLockPending }
         #expect(!rig.app.isLockPending && !rig.keeper.isActive)
         #expect(rig.app.lockScreen())
         rig.send(ac: true, locked: true)
@@ -75,7 +85,7 @@ struct PowerTests {
         #expect(rig.keeper.activeDisplayID == 2)
         rig.failMount = true
         rig.callbacks[1]()
-        try await Task.sleep(for: .milliseconds(90))
+        try await waitUntil { rig.keeper.error != nil }
         #expect(!rig.keeper.isActive && rig.keeper.error != nil)
         #expect(rig.app.snapshot.virtualDisplayState == .failed)
         #expect(rig.created == 4)

@@ -35,6 +35,21 @@ final class CaffeinateiOSUITests: XCTestCase {
         let field = app.descendants(matching: .any)["pairing.code"].firstMatch
         field.tap()
         field.typeText(text)
+        // On an SE the expanded code and keyboard can move the submit
+        // row outside the Form's materialized cells. Scroll the form first.
+        let submit = app.buttons["pairing.submit"]
+        if !submit.exists {
+            // Drag the margin above the keyboard. A centered swipe on the
+            // multi-line editor only scrolls the text inside the field.
+            let form = app.collectionViews.containing(.any, identifier: "pairing.code").firstMatch
+            let margin = form.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0))
+            let start = margin.withOffset(CGVector(dx: 0, dy: 100))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.025, dy: 0.04))
+            for _ in 0..<2 where !submit.exists || !submit.isHittable {
+                start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            }
+            XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        }
     }
 
     func testLocalizedPairingAndDismissal() {
