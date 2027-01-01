@@ -78,7 +78,7 @@ flowchart LR
 - 完整封装 E2EE 握手状态机（`ClientHandshakeMachine`、`ServerHandshakeMachine`）、加密记录层（`E2EERecordCipher`）、Keychain 信任存储（`TrustStore`）以及服务端与客户端。
 - [FrameLink](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/FrameLink.swift) 将 Network.framework TCP 和 [URLSession WebSocket](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/RelayLink.swift) 接入同一设备会话。Mac 以配对设备 ID 和线路 ID 为索引，为同一台手机并行登记多条中继。停用、替换或重试一条线路保留其他会话，撤销信任则关闭该设备的全部连接。中继只接受已配对的指定手机，握手和应用帧一起封装加密。[Go 服务](../Services/relay/relay.go)只维护内存中的活动连接，断开时不缓存指令。[Worker](../Services/relay-cloudflare/src/index.ts)在升级前校验准入令牌。[Relay](../Services/relay-cloudflare/src/relay.ts)按自动登记的设备对或旧版准入令牌划分命名空间，使用 WebSocket 附件恢复休眠期间仍存活的连接。
 - [ContactWatch](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/ContactWatch.swift) 独立访问同一服务的 HTTPS 端点。手机上的 [ContactAlerts](../Apps/CaffeinateiOS/App/ContactAlerts.swift) 管理推送令牌更新和订阅。[HeartbeatMonitor](../Apps/CaffeinateMac/System/HeartbeatMonitor.swift) 只向 Mac 已确认的订阅发送心跳。每对设备有一个独立的 [Watch](../Services/relay-cloudflare/src/watch.ts) 保存到期信息，在发送 APNs 前写入失联标记。设备状态和操作不走这条路径。
-- [Mac 中继配置](../Apps/CaffeinateMac/System/RelayProfiles.swift)和 [iPhone 线路](../Apps/CaffeinateiOS/App/RemoteRoutes.swift)按设备 ID 保存有序线路列表，并核对固定公钥。双方通过已验证的直连同步独立的登记密钥与线路密钥。[中继准入](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/HostedRelayAdmission.swift)负责短期令牌的申请和缓存，签发服务不接收线路密钥。iPhone 同一时刻只向当前选中的 Mac 发送控制操作。切回直连之前，候选会话仅查询状态，确认身份、状态和当前选择后才接管。直连监听与中继开关独立。断开会话时取消尚在排队的操作，Mac 处理命令前再次核对取消标志、服务实例和配对身份。
+- [Mac 中继配置](../Apps/CaffeinateMac/System/RelayProfiles.swift)和 [iPhone 线路](../Apps/CaffeinateiOS/App/RemoteRoutes.swift)按设备 ID 保存有序线路列表，并核对固定公钥。双方通过已验证的直连同步独立的登记密钥与线路密钥。[中继准入](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/HostedRelayAdmission.swift)负责短期令牌的申请和缓存，签发服务不接收线路密钥。iPhone 同一时刻只向当前选中的 Mac 发送控制操作。直连监听与中继开关独立。断开会话时取消尚在排队的操作，Mac 处理命令前再次核对取消标志、服务实例和配对身份。
 
 ### 2.2 `CaffeinateMac`（macOS AppKit + SwiftUI 混合架构）
 
@@ -110,10 +110,13 @@ flowchart LR
 
 ### 2.3 `CaffeinateiOS`（iOS SwiftUI 伴侣应用）
 
-- [RemoteStore](../Apps/CaffeinateiOS/App/RemoteStore.swift) 管理 Bonjour 发现、Keychain 配对记录、一个当前连接和状态快照。进入后台会停止浏览并断开连接。返回前台或网络路径改变后重新认证，等当前会话的状态查询成功再开放操作。[RemoteStatus](../Apps/CaffeinateiOS/App/RemoteStatus.swift) 过滤旧快照和非目标设备的状态，断线后移除控制入口，内存中仅保留来源 Mac、上次同步时间、模式和锁屏及保活屏状态。切换设备或解除配对时清除摘要。
+- [RemoteStore](../Apps/CaffeinateiOS/App/RemoteStore.swift) 管理 Bonjour 发现、Keychain 配对记录和[并发选路](RELAY_PROTOCOL.md#已配对设备的并发选路)。重连时最多并发尝试 4 条线路。每个候选使用独立的 [CaffeinateClient](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/CaffeinateClient.swift)，完成握手后只能查询状态。最先取得有效 `getStatus` 回执并通过固定身份复核的连接接管，其余候选取消。只有当前会话可以控制 Mac。
+- 网络类型或可用性改变时，先在现有会话上检查状态，期间保留快照和控制入口。自动模式可在原连接可用时探测更优先的直连地址，控制操作及其确认期间不切换。进入后台时停止浏览并断开所有连接，返回前台重连后须重新认证并查询状态。
+- [RemoteStatus](../Apps/CaffeinateiOS/App/RemoteStatus.swift) 过滤旧快照和非目标设备的状态，断线后移除控制入口，内存中仅保留来源 Mac、上次同步时间、模式和锁屏及保活屏状态。切换设备或解除配对时清除摘要。
 - **视图职责**
   - `RootView`：已连接时直达 `MacControlView` 控制面板。未连接时展示已配对 Mac 快捷连接卡片 + 局域网发现列表 + 首次扫码配对引导。
-  - `MacControlView`：显示快照、锁屏状态和最近事件，提供一键锁屏、模式、定时及电池保护控制。通过[工作屏区域](../Apps/CaffeinateiOS/Views/WorkDisplaySection.swift)管理 Mac 已保存的工作屏，缺少能力、快照过期或回执未知时禁用操作。
+  - `MacControlView` 的「控制」「性能」「显示器」「活动记录」共用当前会话。切换标签不重连，切换 Mac 时回到「控制」。[显示器页](../Apps/CaffeinateiOS/Views/WorkDisplaySection.swift)管理 Mac 已保存的工作屏，缺少能力、快照过期或回执未知时禁用操作。
+  - [性能和活动记录](../Apps/CaffeinateiOS/Views/MonitoringSection.swift)使用快照中可选的监控摘要。手机仅在内存保留当前连接最近两分钟内的最多 60 个性能样本，停止共享、停止采集或断线时清除。曲线不写入诊断日志。
   - `PairingView`：原生 `AVCaptureSession` 二维码扫描器 + 手动粘贴配对码（方便模拟器或无摄像头调试）+ 局域网 IP:Port 直连覆盖。
   - `PairedDevicesView`：查看已配对 Mac 公钥指纹、最后连接地址、线路设置和解除配对。
 
@@ -239,7 +242,7 @@ flowchart TB
 | `Packages/`、`SharedUI/` | 保持核心包无 AppKit/UIKit。先用内部接口拆出策略、配置、显示、监控和传输。有独立消费者或独立测试需求后再拆包 |
 | `Apps/caff/`、`SharedMac/`、[外部 Skill](../skills/caffeinate-control/SKILL.md) | 复用同一配置解析与本机命令接口。新增工具须明确可操作字段与副作用 |
 | `Config/`、`Protocol/` | 后续容纳发布用 Schema、预设、协议版本和互操作样本。[当前样例](examples/config.jsonc)与[随应用分发的 Schema](examples/config.schema.json)放在文档目录中 |
-| `Services/` | 已提供 [Go 服务](../Services/relay/README.md)和 [Cloudflare 服务](../Services/relay-cloudflare/README.md)。[内部测试用的托管线路](RELAY_PROTOCOL.md#内部测试托管线路)支持公网转发和双端自愿开启的失联提醒。APNs 真机送达仍待实测 |
+| `Services/` | 已提供 [Go 服务](../Services/relay/README.md)和 [Cloudflare 服务](../Services/relay-cloudflare/README.md)。[内置线路](RELAY_PROTOCOL.md#内置服务签发与续期)支持公网转发和双端自愿开启的失联提醒。APNs 真机送达仍待实测 |
 | `Tests/`、`Scripts/` | Mac 无宿主测试覆盖应用逻辑与 caff 子进程。共享包单测与环回测试保留在包内 |
 
 优先在目标硬件上验证资源和状态时序。跨平台模块的拆分不能改变配对信任、断言清理或已有用户配置的含义。交付条件见[路线图](ROADMAP.md)。

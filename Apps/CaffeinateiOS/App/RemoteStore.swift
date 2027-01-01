@@ -25,6 +25,7 @@ final class RemoteStore {
     var lastReport: RemoteStatus.LastReport? { status.lastReport }
     var lastSync: Date? { status.lastSync }
     var currentMonitoring: MonitoringSummary? { status.currentMonitoring() }
+    var monitoringHistory: [MonitoringSummary] { status.monitoringHistory }
     var lockPending: Bool { status.lock == .pending }
     var lockResultUnknown: Bool { status.lock == .unknown }
     var pendingDisplay: UUID? { status.pendingDisplay }
@@ -52,7 +53,9 @@ final class RemoteStore {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var retryDelay = 1
     @ObservationIgnored private var monitor: NWPathMonitor?
-    @ObservationIgnored private var networkPath: NWPath?
+    @ObservationIgnored private var networkPath: NetworkPath?
+    @ObservationIgnored private var pathCheck: Task<Void, Never>?
+    @ObservationIgnored private var race: RouteRace?
     private var initialSync = false
     private(set) var retrying = false
 
@@ -122,8 +125,20 @@ final class RemoteStore {
         discoveredHosts = hosts
         if let activePeerID, let nearby = hosts.first(where: { $0.deviceId == activePeerID }),
            nearby.endpoint != before {
-            if retrying { scheduleRetry(delay: 0) }
-            else { scheduleDirectCheck(after: .milliseconds(150)) }
+            if retrying {
+                scheduleRetry(delay: 0)
+            } else if let race, race.discovered == nil, race.mode == .automatic || race.mode == .local {
+                // Bonjour can finish after reconnect starts. Join the same round
+                // instead of waiting for the stale address or restarting a relay.
+                race.discovered = nearby.endpoint
+                if !race.attempts.values.contains(where: { $0.target.endpoint == nearby.endpoint }) {
+                    race.pending.removeAll { $0.endpoint == nearby.endpoint }
+                    race.pending.insert(.init(route: .local, endpoint: nearby.endpoint), at: race.pending.startIndex)
+                    startNextRoute(race)
+                }
+            } else {
+                scheduleDirectCheck(after: .milliseconds(150))
+            }
         }
         attemptAutoConnectIfIdle()
     }
@@ -155,25 +170,78 @@ final class RemoteStore {
         observer.pathUpdateHandler = { [weak self, weak observer] path in
             DispatchQueue.main.async {
                 guard let self, let observer, self.monitor === observer, !self.inBackground else { return }
-                let previous = self.networkPath
-                self.networkPath = path
-                if previous != path {
-                    switch path.status {
-                    case .satisfied: self.diagnostics.record(.network, previous == nil ? .succeeded : .changed)
-                    case .unsatisfied:
-                        self.diagnostics.record(.network, .unavailable,
-                                                reason: path.unsatisfiedReason == .localNetworkDenied ? .denied : .offline)
-                    case .requiresConnection: self.diagnostics.record(.network, .pending)
-                    @unknown default: self.diagnostics.record(.network, .unknown)
-                    }
-                }
-                guard let previous, previous != path, self.allowAutoConnect,
-                      self.connectionState.isConnected || self.retrying else { return }
-                self.closeConnection()
-                self.scheduleRetry(delay: 1)
+                self.updateNetwork(NetworkPath(path))
             }
         }
         observer.start(queue: .global(qos: .utility))
+    }
+
+    /// NWPath equality also changes for details unrelated to the active
+    /// connection. Only transitions that can affect routing need attention.
+    enum NetworkPath {
+        case wifi, cellular, wired, other, unavailable, denied
+
+        init(_ path: NWPath) {
+            if path.status != .satisfied {
+                self = path.unsatisfiedReason == .localNetworkDenied ? .denied : .unavailable
+            } else if path.usesInterfaceType(.wifi) { self = .wifi }
+            else if path.usesInterfaceType(.wiredEthernet) { self = .wired }
+            else if path.usesInterfaceType(.cellular) { self = .cellular }
+            else { self = .other }
+        }
+
+        var available: Bool { self != .unavailable && self != .denied }
+    }
+
+    func updateNetwork(_ path: NetworkPath) {
+        guard !inBackground, path != networkPath else { return }
+        let previous = networkPath
+        networkPath = path
+        if path.available {
+            diagnostics.record(.network, previous == nil ? .succeeded : .changed)
+        } else {
+            diagnostics.record(.network, .unavailable, reason: path == .denied ? .denied : .offline)
+        }
+        guard allowAutoConnect else { return }
+        if let race, path == .cellular { startCellularFallback(race) }
+        if path == .cellular && !retrying { attemptAutoConnectIfIdle() }
+        guard previous != nil else { return }
+        if retrying, path.available {
+            scheduleRetry(delay: 0)
+        } else if connectionState.isConnected {
+            checkLiveConnection()
+            if path.available && path != .cellular { scheduleDirectCheck(after: .milliseconds(150)) }
+        }
+    }
+
+    /// A path notification is not evidence of a lost session. Keep the last
+    /// authenticated sample and controls live while checking the existing link.
+    private func checkLiveConnection() {
+        guard let client, let peer = connectedPeer, pathCheck == nil else { return }
+        let generation = connectionID
+        pathCheck = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard let self, self.connectionID == generation else { return }
+            defer { if self.connectionID == generation { self.pathCheck = nil } }
+            // A command or its pending confirmation already exercises this link.
+            guard self.canSwitchRoute else { return }
+            let command = self.commandID
+            do {
+                let sample = try await self.authenticatedStatus(client, for: peer,
+                    timeout: self.currentRoute == .local ? 2 : 6)
+                guard self.connectionID == generation, self.commandID == command else { return }
+                self.receive(sample)
+            } catch {
+                guard self.connectionID == generation, self.commandID == command else { return }
+                self.diagnostics.record(.disconnect, .failed, route: self.currentRoute, reason: .classify(error))
+                if CaffeinateClient.canTryNextRoute(after: error), self.networkPath?.available == true {
+                    self.closeConnection()
+                    self.scheduleRetry(delay: 0)
+                } else {
+                    self.failConnection(error.localizedDescription, recoverable: CaffeinateClient.canTryNextRoute(after: error))
+                }
+            }
+        }
     }
 
     func handleSceneEnteredBackground() {
@@ -216,14 +284,22 @@ final class RemoteStore {
         return client
     }
 
-    private func makeClient(attempt: UUID) -> CaffeinateClient {
+    private func makeClient(attempt: UUID, candidate: Bool = false) -> CaffeinateClient {
         CaffeinateClient(
             clientName: clientName,
             trustStore: trustStore,
+            deferReconnectMetadata: candidate,
             callbacks: CaffeinateClientCallbacks(
                 onStateChanged: { [weak self] state in
                     DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
+                        if let pending = self.race?.attempts[attempt] {
+                            if state == .handshaking {
+                                self.connectionState = .handshaking
+                                self.diagnostics.record(.handshake, .started, route: pending.target.route)
+                            }
+                            return
+                        }
                         if self.directCandidate?.id == attempt {
                             switch state {
                             case .failed, .disconnected: self.directCandidate?.closed = true
@@ -298,7 +374,7 @@ final class RemoteStore {
     }
 
     func connect(to peer: PairedPeer) async {
-        guard !inBackground, let trusted = trustStore.peer(id: peer.id) else { return }
+        guard !inBackground, !Task.isCancelled, let trusted = trustStore.peer(id: peer.id) else { return }
         guard trusted.identityPublicKey == peer.identityPublicKey else {
             diagnostics.record(.connection, .failed, reason: .identity)
             errorMessage = RemoteRouteError.identity.localizedDescription
@@ -323,41 +399,160 @@ final class RemoteStore {
             failConnection(RemoteRouteError.unavailable.localizedDescription, recoverable: true)
             return
         }
-        for (index, target) in targets.enumerated() {
-            let client = beginConnection(to: trusted.id, route: target.route)
-            automatic = profile.mode == .automatic
-            do {
-                let connected: PairedPeer
-                if let endpoint = target.endpoint {
-                    connected = try await client.connect(to: trusted, endpoint: endpoint,
-                                                         rememberEndpoint: target.route == .local)
-                } else if target.route == .relay, let relay = target.relay {
-                    currentRelayHost = relay.endpoint.host.map { host in
-                        host + (relay.endpoint.port.map { ":\($0)" } ?? "")
-                    }
-                    connected = try await client.connect(to: trusted, relay: relay)
-                } else {
-                    throw RemoteRouteError.unavailable
-                }
-                guard self.client === client else { return }
-                guard connected.id == trusted.id, connected.identityPublicKey == trusted.identityPublicKey else {
-                    throw RemoteRouteError.identity
-                }
-                try await synchronize(client, with: connected)
-                guard self.client === client else { return }
-                let found = discoveredHosts.first { $0.deviceId == trusted.id }?.endpoint
-                scheduleDirectCheck(after: found != nil && found != nearby ? .milliseconds(150) : .seconds(30))
-                triggerHaptic(.success)
-                return
-            } catch {
-                guard self.client === client else { return }
-                diagnostics.record(initialSync ? .sync : .connection, .failed, route: target.route, reason: .classify(error))
-                let recoverable = CaffeinateClient.canTryNextRoute(after: error)
-                if recoverable && index + 1 < targets.count { continue }
-                failConnection(error.localizedDescription, recoverable: recoverable)
-                return
+        errorMessage = nil
+        connectionState = .connecting
+        let generation = connectionID
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let race = RouteRace(peer: trusted, mode: profile.mode, targets: targets,
+                                     discovered: nearby, completion: continuation)
+                self.race = race
+                startNextRoute(race)
+                if networkPath == .cellular { startCellularFallback(race) }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, self.connectionID == generation, self.race != nil else { return }
+                self.disconnect()
             }
         }
+    }
+
+    /// Only the selected client receives live callbacks. Each in-flight
+    /// candidate owns its transport and can only authenticate and read status.
+    private final class RouteRace {
+        struct Attempt {
+            let target: RemoteRoutes.Target
+            let client: CaffeinateClient
+            let task: Task<Void, Never>
+        }
+
+        let peer: PairedPeer
+        let mode: RemoteRoute
+        static let maximumAttempts = 4
+        var discovered: NWEndpoint?
+        let started = ContinuousClock.now
+        let completion: CheckedContinuation<Void, Never>
+        var pending: ArraySlice<RemoteRoutes.Target>
+        var attempts: [UUID: Attempt] = [:]
+        var stagger: Task<Void, Never>?
+        var relayStarted = false
+
+        init(peer: PairedPeer, mode: RemoteRoute, targets: [RemoteRoutes.Target],
+             discovered: NWEndpoint?, completion: CheckedContinuation<Void, Never>) {
+            self.peer = peer
+            self.mode = mode
+            self.pending = targets[...]
+            self.discovered = discovered
+            self.completion = completion
+        }
+    }
+
+    /// On cellular with no Bonjour match the saved LAN address is often
+    /// unreachable. Start the preferred relay alongside direct attempts.
+    private func startCellularFallback(_ race: RouteRace) {
+        guard race.mode == .automatic, race.discovered == nil, !race.relayStarted,
+              race.pending.contains(where: { $0.route == .relay }) else { return }
+        while !race.relayStarted && !race.pending.isEmpty && race.attempts.count < RouteRace.maximumAttempts {
+            startNextRoute(race)
+        }
+    }
+
+    private func startNextRoute(_ race: RouteRace) {
+        guard self.race === race, race.attempts.count < RouteRace.maximumAttempts, let target = race.pending.popFirst() else { return }
+        race.stagger?.cancel()
+        let id = UUID()
+        let candidate = makeClient(attempt: id, candidate: true)
+        diagnostics.record(.connection, .started, route: target.route)
+        if target.route == .relay { race.relayStarted = true }
+        let task = Task { [weak self, weak race] in
+            guard let self, let race, self.race === race, !Task.isCancelled else { return }
+            await self.tryRoute(target, client: candidate, id: id, in: race)
+        }
+        race.attempts[id] = .init(target: target, client: candidate, task: task)
+        currentRoute = race.attempts.count == 1 ? target.route : race.mode
+
+        guard !race.pending.isEmpty, race.attempts.count < RouteRace.maximumAttempts else { return }
+        let delay = Duration.milliseconds(target.route == .relay ? 600 : 200)
+        race.stagger = Task { [weak self, weak race] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let race, !Task.isCancelled else { return }
+            self?.startNextRoute(race)
+        }
+    }
+
+    private func tryRoute(_ target: RemoteRoutes.Target, client candidate: CaffeinateClient,
+                          id: UUID, in race: RouteRace) async {
+        var syncing = false
+        do {
+            let peer = race.peer
+            let connected: PairedPeer
+            if let endpoint = target.endpoint {
+                connected = try await candidate.connect(to: peer, endpoint: endpoint,
+                                                        rememberEndpoint: target.route == .local)
+            } else if let relay = target.relay {
+                connected = try await candidate.connect(to: peer, relay: relay)
+            } else {
+                throw RemoteRouteError.unavailable
+            }
+            guard self.race === race else { candidate.disconnect(); return }
+            guard connected.id == peer.id, connected.identityPublicKey == peer.identityPublicKey else {
+                throw RemoteRouteError.identity
+            }
+            syncing = true
+            connectionState = .handshaking
+            diagnostics.record(.handshake, .succeeded, route: target.route)
+            diagnostics.record(.sync, .started, route: target.route)
+            let sample = try await authenticatedStatus(candidate, for: peer)
+            guard self.race === race, !inBackground else { return }
+            try candidate.acceptReconnect()
+            race.attempts[id] = nil
+            finishRace()
+            connectionID = id
+            client = candidate
+            currentRoute = target.route
+            automatic = race.mode == .automatic
+            currentRelayHost = target.relay?.endpoint.host.map { host in
+                host + (target.relay?.endpoint.port.map { ":\($0)" } ?? "")
+            }
+            try acceptStatus(sample, for: connected)
+            let elapsed = race.started.duration(to: .now).components
+            let milliseconds = Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
+            diagnostics.record(.connection, .succeeded, route: target.route, value: milliseconds)
+            let nearby = discoveredHosts.first { $0.deviceId == peer.id }?.endpoint
+            scheduleDirectCheck(after: nearby != nil && nearby != race.discovered ? .milliseconds(150) : .seconds(30))
+            triggerHaptic(.success)
+        } catch {
+            if client === candidate { failConnection(error.localizedDescription); return }
+            guard self.race === race else { return }
+            race.attempts[id] = nil
+            candidate.disconnect()
+            diagnostics.record(syncing ? .sync : .connection, .failed, route: target.route, reason: .classify(error))
+            guard CaffeinateClient.canTryNextRoute(after: error) else {
+                // A pin, AEAD, protocol or authorization failure stops the round.
+                failConnection(error.localizedDescription)
+                return
+            }
+            if race.attempts.isEmpty && race.pending.isEmpty {
+                failConnection(error.localizedDescription, recoverable: true)
+            } else if race.attempts.isEmpty || target.route == .relay || !race.relayStarted ||
+                        race.attempts.count == RouteRace.maximumAttempts - 1 {
+                startNextRoute(race)
+            }
+        }
+    }
+
+    private func finishRace() {
+        guard let race else { return }
+        self.race = nil
+        race.stagger?.cancel()
+        for attempt in race.attempts.values {
+            attempt.task.cancel()
+            attempt.client.disconnect()
+            diagnostics.record(.connection, .cancelled, route: attempt.target.route)
+        }
+        race.attempts.removeAll()
+        race.completion.resume()
     }
 
     // A Mac can become reachable on the same network without an NWPath change.
@@ -389,7 +584,7 @@ final class RemoteStore {
         for target in profile.targets(discovered: nearby, peer: trusted) {
             guard let endpoint = target.endpoint, target.route != currentRoute else { break }
             let attempt = UUID()
-            let candidate = makeClient(attempt: attempt)
+            let candidate = makeClient(attempt: attempt, candidate: true)
             directCandidate = (attempt, candidate, false)
             do {
                 let verified = try await candidate.connect(to: trusted, endpoint: endpoint,
@@ -406,13 +601,15 @@ final class RemoteStore {
                 let command = commandID
                 let sample = try await authenticatedStatus(candidate, for: verified)
                 guard let pending = directCandidate, pending.client === candidate else { candidate.disconnect(); return }
-                directCandidate = nil
                 guard !pending.closed, canSwitchRoute, connectedPeer?.id == peer.id, command == commandID,
                       snapshot.map({ $0.timestamp <= sample.timestamp }) ?? true else {
+                    directCandidate = nil
                     candidate.disconnect()
                     scheduleDirectCheck(after: .seconds(2))
                     return
                 }
+                try candidate.acceptReconnect()
+                directCandidate = nil
                 closeConnection()
                 connectionID = attempt
                 client = candidate
@@ -451,8 +648,9 @@ final class RemoteStore {
         try acceptStatus(sample, for: peer)
     }
 
-    private func authenticatedStatus(_ client: CaffeinateClient, for peer: PairedPeer) async throws -> MacPowerSnapshot {
-        let result = try await client.sendCommand(.getStatus)
+    private func authenticatedStatus(_ client: CaffeinateClient, for peer: PairedPeer,
+                                     timeout: TimeInterval = 8) async throws -> MacPowerSnapshot {
+        let result = try await client.sendCommand(.getStatus, timeoutSeconds: timeout)
         guard result.ok, result.snapshot.deviceId == peer.id,
               trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey else {
             throw RemoteRouteError.identity
@@ -763,6 +961,9 @@ final class RemoteStore {
 
     private func closeConnection() {
         connectionID = UUID()
+        finishRace()
+        pathCheck?.cancel()
+        pathCheck = nil
         hostedSetup?.cancel()
         hostedSetup = nil
         directRetry?.cancel()
@@ -837,9 +1038,13 @@ final class RemoteStore {
         guard case .disconnected = connectionState, allowAutoConnect, !retrying, !inBackground else { return }
         // With multiple workstations, discovery order is not a user choice.
         guard activePeerID != nil || pairedPeers.count == 1 else { return }
-        guard let peer = pairedPeers.first(where: {
-            (activePeerID == nil || activePeerID == $0.id) && isPeerDiscovered($0)
-        }) else { return }
+        guard let peer = pairedPeers.first(where: { activePeerID == nil || activePeerID == $0.id }) else { return }
+        if !isPeerDiscovered(peer) {
+            // On cellular there may never be a Bonjour announcement, even
+            // though this Mac has a usable route and is the only selection.
+            guard networkPath == .cellular, allowRelayConnections, let profile = try? routes.load(peer),
+                  profile.mode == .automatic || profile.mode == .relay, profile.relay != nil else { return }
+        }
         let id = connectionID
         Task { [weak self] in
             guard let self, id == self.connectionID else { return }

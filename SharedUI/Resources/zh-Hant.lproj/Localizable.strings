@@ -800,3 +800,6 @@
 "macOS could not create this display. Try a different mode." = "macOS 無法建立此螢幕，請嘗試其他顯示模式。";
 "macOS did not accept this arrangement. Review Displays in System Settings." = "macOS 未接受此排列方式。請查看系統設定中的「顯示器」。";
 "macOS did not grant all keep-awake requests. Check Power and Protection." = "部分防睡眠要求未生效，請查看「電源與防護狀態」。";
+"Control" = "控制";
+"View Mac performance" = "查看 Mac 效能";
+"On your Mac, open Monitoring, click Options, then enable these settings." = "在 Mac 的「監控」中按一下「選項」，開啟以下兩項。";

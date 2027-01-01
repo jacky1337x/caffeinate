@@ -91,7 +91,7 @@ Mac 撤销信任时立即移出内存允许列表并断开对应连接。若钥�
 
 ## 5. 四步双向认证握手流程
 
-下图描述设备端交换的内层帧。经中继连接时，Mac 只接受指定手机的已固定 ID 和公钥，拒绝含 `pairingProof` 的握手。即使 Mac 同时开放直连配对，中继通道也无法消费配对码。线路切换时重新执行完整握手，iPhone 先用 `getStatus` 核实当前会话的快照，再开放锁屏等操作。
+下图描述设备端交换的内层帧。经中继连接时，Mac 只接受指定手机的已固定 ID 和公钥，拒绝含 `pairingProof` 的握手。即使 Mac 同时开放直连配对，中继通道也无法消费配对码。[并发选路](RELAY_PROTOCOL.md#已配对设备的并发选路)时，每个候选独立执行完整握手，使用各自的临时密钥和消息序号。
 
 ```mermaid
 sequenceDiagram
@@ -110,9 +110,12 @@ sequenceDiagram
     S-->>C: [0x02] Encrypted(WireMessage.statusUpdate(MacPowerSnapshot))
     C->>S: [0x02] Encrypted(WireMessage.command(syncId, .getStatus))
     S-->>C: [0x02] Encrypted(WireMessage.commandResult(syncId, ok, snapshot))
+    Note over C: 核对回执、目标设备与固定公钥，仅在选中的会话开放控制
     C->>S: [0x02] Encrypted(WireMessage.command(reqId, .lockScreen))
     S-->>C: [0x02] Encrypted(WireMessage.commandResult(reqId, ok, snapshot))
 ```
+
+**重连候选的权限。** [客户端](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/CaffeinateClient.swift)在握手后只允许候选发送 `getStatus`。初始快照和主动推送都不能替代本连接上请求 ID 匹配、`ok` 为真且设备 ID 正确的回执。接管时 `acceptReconnect()` 确认连接仍处于认证状态，并在[信任存储](../Packages/CaffeinateCore/Sources/CaffeinateCore/Crypto/IdentityKeyStore.swift)内复核固定公钥。只有选中的连接可更新最近连接记录、发送控制命令或在直连上请求内置中继配置。撤销配对后，在途候选不能恢复信任。
 
 ### 密钥派生细节
 - `sharedSecret = X25519(localEphemeralPriv, peerEphemeralPub)`
@@ -133,11 +136,11 @@ sequenceDiagram
 | `setWorkDisplay(id: UUID, mounted: Bool, revision: UUID)` | 请求挂载或卸载一块工作虚拟屏。Mac 核对修订号和当前条件，回执附带快照。挂载后以 `state == "online"` 确认在线 |
 | `ping` | 传输层单独处理，返回携带 nonce 与服务端时间的 `pong`。它不产生普通的 `commandResult` |
 
-[客户端](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/CaffeinateClient.swift) 的普通 `sendCommand` 默认等待 8 秒。请求超时只能说明未收到匹配结果。服务端的握手超时为 10 秒，两者与配对码有效期互相独立。
+[客户端](../Packages/CaffeinateCore/Sources/CaffeinateCore/Transport/CaffeinateClient.swift) 的普通 `sendCommand` 默认等待 8 秒。请求超时只能说明未收到匹配结果。客户端每个候选的建连与握手共用 10 秒超时，服务端握手超时也为 10 秒。握手后的状态查询单独计时。
 
 **锁屏反馈。** 发送时提示正在提交。收到成功回执且仍未锁定时，iPhone 最多再等 6 秒。确认前断线或等待超时，显示结果未知。Mac 在 4 秒内没有观测到锁定时重新采样，仍未锁定则撤回预挂载。重连后等待新的状态快照，不自动重发命令。离线界面见[交互规范](UI_DESIGN.md)。
 
-**连接生命周期。** 立即重连时，旧连接的异步回调只属于原连接。iOS 切换设备时清空上台 Mac 的摘要。进入后台后暂停控制，前台已有连接通过新的 `getStatus` 查询确认状态。撤销信任与服务端握手在同一队列处理，并关闭对应连接。Mac 在主线程执行已排队的命令前会再次核对服务实例和设备信任。
+**连接生命周期。** 立即重连时，旧连接的异步回调只属于原连接。iOS 切换设备时清空上台 Mac 的摘要。进入后台会断开连接并取消候选，返回前台重新连接时须再次认证并查询状态。前台网络变化时先在原会话上检查状态，只有新连接需要重新握手。撤销信任与服务端握手在同一队列处理，并关闭对应连接。Mac 在主线程执行已排队的命令前会再次核对服务实例和设备信任。
 
 **未知读数。** `MacPowerSnapshot` 的可选字段 `lockStateKnown`、`lidStateKnown`、`powerSourceKnown` 分别说明锁屏、上盖与供电是否已知。字段显式为 `false` 时忽略对应旧布尔值，不能由未知读数确认锁屏、推断开盖、电池或保活成功。缺失时按旧版数据解释。新客户端计算的虚拟屏状态可为 `unknown`，不改变握手或帧版本。
 

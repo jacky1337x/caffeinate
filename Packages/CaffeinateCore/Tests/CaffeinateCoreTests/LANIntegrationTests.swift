@@ -100,6 +100,7 @@ final class LANIntegrationTests: XCTestCase {
     }
 
     private func pairLoopback(
+        deferReconnectMetadata: Bool = false,
         onStateChanged: @escaping @Sendable (ClientConnectionState) -> Void = { _ in },
         onRelayStateChanged: @escaping @Sendable (UUID, RelayState) -> Void = { _, _ in },
         onRelayRouteStateChanged: @escaping @Sendable (UUID, UUID, RelayState) -> Void = { _, _, _ in },
@@ -165,6 +166,7 @@ final class LANIntegrationTests: XCTestCase {
         let client = CaffeinateClient(
             clientName: "Test-iPhone",
             trustStore: clientTrust,
+            deferReconnectMetadata: deferReconnectMetadata,
             callbacks: CaffeinateClientCallbacks(
                 onStateChanged: onStateChanged,
                 onSnapshotReceived: { snap in
@@ -184,6 +186,178 @@ final class LANIntegrationTests: XCTestCase {
         let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: try XCTUnwrap(NWEndpoint.Port(rawValue: port)))
         return Loopback(server: server, client: client, serverTrust: serverTrust, clientTrust: clientTrust, mockState: mockState,
                         pairedMac: pairedMac, endpoint: endpoint)
+    }
+
+    func testConcurrentReconnectsCommitOnlyTheSelectedAddressAfterStatus() async throws {
+        let pair = try await pairLoopback(deferReconnectMetadata: true, hostedRelay: { _ in
+            XCTFail("A candidate cannot request enrollment")
+            return nil
+        })
+        let store = pair.clientTrust
+        let id = pair.pairedMac.id
+        XCTAssertEqual(store.peer(id: id), pair.pairedMac, "Initial pairing must persist immediately")
+        pair.client.disconnect()
+        store.markPeerSeen(id: id, name: "Old name", host: "old.invalid", port: 1234)
+        let original = try XCTUnwrap(store.peer(id: id))
+        let endpoint = pair.endpoint
+        let local = CaffeinateClient(clientName: "Local", trustStore: store, deferReconnectMetadata: true)
+        let other = CaffeinateClient(clientName: "Other", trustStore: store, deferReconnectMetadata: true)
+        defer { local.disconnect(); other.disconnect() }
+        async let direct = local.connect(to: original, endpoint: endpoint)
+        async let backup = other.connect(to: original, endpoint: endpoint, rememberEndpoint: false)
+        _ = try await (direct, backup)
+        XCTAssertThrowsError(try local.acceptReconnect())
+        do {
+            _ = try await other.sendCommand(.lockScreen)
+            XCTFail("A candidate cannot issue control commands")
+        } catch CaffeinateClientError.notConnected {}
+        let count = await pair.mockState.lockCallCount
+        XCTAssertEqual(count, 0)
+        _ = try await local.sendCommand(.getStatus)
+        _ = try await other.sendCommand(.getStatus)
+        let enrollment = try await other.requestHostedRelay()
+        XCTAssertNil(enrollment)
+        XCTAssertEqual(store.peer(id: id), original)
+
+        try local.acceptReconnect()
+        let winner = try XCTUnwrap(store.peer(id: id))
+        XCTAssertEqual(winner.name, pair.pairedMac.name)
+        XCTAssertEqual(winner.pairedAt, original.pairedAt)
+        XCTAssertEqual(winner.lastHost, "127.0.0.1")
+        XCTAssertEqual(winner.lastPort, pair.pairedMac.lastPort)
+        other.disconnect()
+        XCTAssertThrowsError(try other.acceptReconnect())
+        try local.acceptReconnect()
+        XCTAssertEqual(store.peer(id: id), winner)
+        let result = try await local.sendCommand(.setAutoRevertOnBattery(true))
+        XCTAssertTrue(result.ok)
+    }
+
+    func testClosedCandidateKeepsItsFailureUntilTheNextOpen() async throws {
+        let pair = try await pairLoopback()
+        pair.client.disconnect()
+        let client = CaffeinateClient(clientName: "Candidate", trustStore: pair.clientTrust,
+                                      deferReconnectMetadata: true)
+        defer { client.disconnect() }
+        let peer = pair.pairedMac
+        for afterStatus in [false, true] {
+            _ = try await client.connect(to: peer, endpoint: pair.endpoint)
+            if afterStatus { _ = try await client.sendCommand(.getStatus) }
+            // Teardown is queued before the next request or promotion.
+            client.disconnect()
+            do {
+                _ = try await client.sendCommand(.getStatus)
+                XCTFail("Closed candidate returned a status")
+            } catch {
+                XCTAssertTrue(CaffeinateClient.canTryNextRoute(after: error))
+            }
+            XCTAssertThrowsError(try client.acceptReconnect()) {
+                XCTAssertTrue(CaffeinateClient.canTryNextRoute(after: $0))
+            }
+            XCTAssertEqual(pair.clientTrust.peer(id: peer.id), peer)
+        }
+        _ = try await client.connect(to: peer, endpoint: pair.endpoint)
+        _ = try await client.sendCommand(.getStatus)
+        try client.acceptReconnect()
+    }
+
+    func testReconnectMergesCurrentHintsAndRechecksThePinOnAcceptance() async throws {
+        let pair = try await pairLoopback()
+        pair.client.disconnect()
+        let store = pair.clientTrust
+        let peer = pair.pairedMac
+        let client = CaffeinateClient(clientName: "Private", trustStore: store, deferReconnectMetadata: true)
+        defer { client.disconnect() }
+        func prepare() async throws {
+            _ = try await client.connect(to: peer, endpoint: pair.endpoint, rememberEndpoint: false)
+            _ = try await client.sendCommand(.getStatus)
+        }
+        try await prepare()
+        store.markPeerSeen(id: peer.id, host: "new.invalid", port: 5678)
+        try client.acceptReconnect()
+        XCTAssertEqual(store.peer(id: peer.id)?.lastHost, "new.invalid")
+        XCTAssertEqual(store.peer(id: peer.id)?.lastPort, 5678)
+
+        try await prepare()
+        store.removePeer(id: peer.id)
+        XCTAssertThrowsError(try client.acceptReconnect()) {
+            XCTAssertEqual($0 as? CaffeinateCryptoError, .unauthorizedPeer)
+        }
+        XCTAssertThrowsError(try client.acceptReconnect()) {
+            XCTAssertFalse(CaffeinateClient.canTryNextRoute(after: $0))
+        }
+        XCTAssertNil(store.peer(id: peer.id))
+        store.upsertPeer(peer)
+        try await prepare()
+        let replacement = PairedPeer(id: peer.id, name: "Replacement", identityPublicKey: DeviceIdentity().publicKeyData)
+        store.upsertPeer(replacement)
+        XCTAssertThrowsError(try client.acceptReconnect()) {
+            XCTAssertEqual($0 as? CaffeinateCryptoError, .identityKeyMismatch)
+        }
+        XCTAssertEqual(store.peer(id: peer.id), replacement)
+    }
+
+    func testFailedStatusCannotCommitFromClientQueueOrCaller() async throws {
+        let pair = try await pairLoopback(acceptStatus: false)
+        pair.client.disconnect()
+        let holder = LockedBox<CaffeinateClient?>(nil)
+        let checked = LockedBox(false)
+        let client = CaffeinateClient(clientName: "Candidate", trustStore: pair.clientTrust, deferReconnectMetadata: true,
+            callbacks: .init(onStateChanged: { state in
+                guard case .connected = state, let candidate = holder.value else { return }
+                do {
+                    try candidate.acceptReconnect()
+                    XCTFail("Handshake alone must not accept a candidate")
+                } catch { checked.value = true }
+            }))
+        holder.value = client
+        defer { holder.value = nil; client.disconnect() }
+        _ = try await client.connect(to: pair.pairedMac, endpoint: pair.endpoint)
+        XCTAssertTrue(checked.value)
+        let result = try await client.sendCommand(.getStatus)
+        XCTAssertFalse(result.ok)
+        XCTAssertThrowsError(try client.acceptReconnect())
+        XCTAssertEqual(pair.clientTrust.peer(id: pair.pairedMac.id), pair.pairedMac)
+    }
+
+    func testCancellationBeforeAndDuringOpenDoesNotReconnectOrStealTheNextLink() async throws {
+        let pair = try await pairLoopback()
+        pair.client.disconnect()
+        let peer = pair.pairedMac
+        let endpoint = pair.endpoint
+        let opening = LockedBox<Task<PairedPeer, any Error>?>(nil)
+        let starts = LockedBox(0)
+        let client = CaffeinateClient(clientName: "Candidate", trustStore: pair.clientTrust, deferReconnectMetadata: true,
+            callbacks: .init(onStateChanged: { state in
+                if state == .connecting {
+                    starts.value += 1
+                    opening.value?.cancel()
+                }
+            }))
+        defer { opening.value = nil; client.disconnect() }
+        for alreadyCancelled in [true, false] {
+            let (gate, start) = AsyncStream<Void>.makeStream()
+            let attempt = Task {
+                for await _ in gate {}
+                return try await client.connect(to: peer, endpoint: endpoint)
+            }
+            opening.value = attempt
+            if alreadyCancelled {
+                client.disconnect()
+                attempt.cancel()
+            }
+            start.finish()
+            do {
+                _ = try await attempt.value
+                XCTFail("A cancelled connection unexpectedly succeeded")
+            } catch is CancellationError {}
+            XCTAssertEqual(starts.value, alreadyCancelled ? 0 : 1)
+            XCTAssertEqual(pair.clientTrust.peer(id: peer.id), peer)
+        }
+        opening.value = nil
+        _ = try await client.connect(to: peer, endpoint: endpoint)
+        _ = try await client.sendCommand(.getStatus)
+        try client.acceptReconnect()
     }
 
     func testHostedRelayNegotiationIsCompatibleWithLegacyStatusReplies() async throws {

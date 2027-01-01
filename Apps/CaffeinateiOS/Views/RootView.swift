@@ -9,6 +9,8 @@ struct RootView: View {
     @State private var showingPairedDevices = false
     @State private var showingDiagnostics = false
     @State private var editingRoutes: PairedPeer?
+    @State private var selectedPage: MacControlView.Page = .control
+    @State private var lastMacID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -17,11 +19,19 @@ struct RootView: View {
                     MacControlView(
                         store: store,
                         peer: peer,
+                        page: $selectedPage,
                         onShowDevices: { showingPairedDevices = true }
                     )
                 } else {
                     discoveryView
                 }
+            }
+            .onChange(of: store.connectedPeer?.id, initial: true) { _, id in
+                // A background/foreground reconnect should restore the same
+                // destination. A different Mac always opens on its controls.
+                guard let id, id != lastMacID else { return }
+                lastMacID = id
+                selectedPage = .control
             }
             .navigationTitle(store.connectedPeer?.name ?? "Caffeinate")
             .navigationBarTitleDisplayMode(store.connectedPeer == nil ? .large : .inline)

@@ -27,6 +27,10 @@ struct RemoteStatus {
 
     private(set) var snapshot: MacPowerSnapshot?
     private(set) var lastReport: LastReport?
+    private(set) var monitoringHistory: [MonitoringSummary] = []
+    private var pausedHistory: [MonitoringSummary]?
+    private var latestPerformance: (received: Date, expires: Date)?
+    private static let monitoringLifetime: TimeInterval = 15
     private(set) var lock: Lock = .idle
     private var peerID: UUID?
     private var refreshID: UUID?
@@ -54,6 +58,7 @@ struct RemoteStatus {
 
     mutating func disconnect() {
         invalidateDisplayRequest()
+        clearPerformance()
         peerID = nil
         refreshID = nil
         snapshot = nil
@@ -67,6 +72,7 @@ struct RemoteStatus {
         guard peerID != nil else { return nil }
         endPendingLock()
         invalidateDisplayRequest()
+        pausePerformance()
         snapshot = nil
         let id = UUID()
         refreshID = id
@@ -90,11 +96,64 @@ struct RemoteStatus {
     /// Only compare timestamps from the same device. A fresh status push
     /// carrying an old sample must not renew the lifetime of that sample.
     func currentMonitoring(now: Date = Date()) -> MonitoringSummary? {
-        guard let snapshot, let summary = snapshot.monitoring, let lastSync else { return nil }
+        guard pausedHistory == nil, let snapshot, let summary = snapshot.monitoring, let lastSync else { return nil }
         let timeOnMac = snapshot.timestamp.timeIntervalSince(summary.sampledAt)
         let timeOnPhone = now.timeIntervalSince(lastSync)
-        guard timeOnMac >= 0, timeOnPhone >= 0, timeOnMac + timeOnPhone < 15 else { return nil }
+        guard timeOnMac >= 0, timeOnPhone >= 0, timeOnMac + timeOnPhone < Self.monitoringLifetime else { return nil }
+        if let latestPerformance, now >= latestPerformance.expires { return nil }
         return summary
+    }
+
+    private mutating func clearPerformance() {
+        monitoringHistory = []
+        pausedHistory = nil
+        latestPerformance = nil
+    }
+
+    // Keep continuity through explicit refreshes without exposing a chart
+    // while the phone is waiting for an authoritative sample.
+    private mutating func pausePerformance() {
+        if pausedHistory == nil { pausedHistory = monitoringHistory }
+        monitoringHistory = []
+    }
+
+    private mutating func recordPerformance(_ sample: MacPowerSnapshot, now: Date) {
+        guard let summary = sample.monitoring,
+              summary.cpuPercent != nil || summary.usedMemoryBytes != nil || summary.totalMemoryBytes != nil ||
+              summary.receivedBytesPerSecond != nil || summary.sentBytesPerSecond != nil else {
+            // Sharing may still be active for tasks and alerts only.
+            clearPerformance()
+            return
+        }
+        let previous = pausedHistory?.last ?? monitoringHistory.last
+        let sampleGap = previous.map { summary.sampledAt.timeIntervalSince($0.sampledAt) } ?? 0
+        let age = sample.timestamp.timeIntervalSince(summary.sampledAt)
+        var expires = now.addingTimeInterval(Self.monitoringLifetime - age)
+        if sampleGap == 0, let latestPerformance {
+            // A delayed correction can replace a point, never extend its life.
+            expires = min(expires, latestPerformance.expires)
+        }
+        guard sampleGap >= 0, age >= 0, now < expires else {
+            pausePerformance()
+            return
+        }
+
+        // Check intervals within each clock. Either device can be suspended,
+        // and the two wall clocks need not agree.
+        let receiptGap = latestPerformance.map { now.timeIntervalSince($0.received) } ?? 0
+        if sampleGap > 5 || !(0...5).contains(receiptGap) {
+            clearPerformance()
+        } else if let pausedHistory {
+            monitoringHistory = pausedHistory
+            self.pausedHistory = nil
+        }
+        latestPerformance = (now, expires)
+        if monitoringHistory.last?.sampledAt == summary.sampledAt { monitoringHistory.removeLast() }
+        monitoringHistory.append(summary)
+        while let first = monitoringHistory.first,
+              monitoringHistory.count > 60 || summary.sampledAt.timeIntervalSince(first.sampledAt) > 120 {
+            monitoringHistory.removeFirst()
+        }
     }
 
     func displayRequest(for id: UUID, now: Date = Date()) -> WorkDisplayRequest? {
@@ -149,6 +208,7 @@ struct RemoteStatus {
     mutating func receive(_ sample: MacPowerSnapshot, now: Date = Date()) {
         guard refreshID == nil, sample.deviceId == peerID,
               snapshot.map({ sample.timestamp > $0.timestamp }) ?? true else { return }
+        recordPerformance(sample, now: now)
         snapshot = sample
         lastReport = LastReport(deviceID: sample.deviceId, hostName: sample.hostName, receivedAt: now,
                                 awakeMode: sample.awakeMode, wasLocked: sample.observedScreenLocked,

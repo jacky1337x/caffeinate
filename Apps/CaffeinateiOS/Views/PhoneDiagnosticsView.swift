@@ -142,6 +142,8 @@ struct PhoneDiagnosticsView: View {
         if let value = entry.value {
             switch entry.event {
             case .discovery: details.append(String(localized: "Nearby Macs") + " " + value.formatted())
+            case .connection where entry.outcome == .succeeded:
+                details.append(Duration.milliseconds(value).formatted(.units(allowed: [.milliseconds])))
             case .retry: details.append(Duration.seconds(value).formatted(.units(allowed: [.seconds])))
             default: break
             }

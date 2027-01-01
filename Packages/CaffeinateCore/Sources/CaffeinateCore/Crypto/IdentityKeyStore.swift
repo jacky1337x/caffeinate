@@ -365,26 +365,46 @@ public final class TrustStore: @unchecked Sendable {
 
     /// Recheck the pin under the same lock as persistence. A revoked peer
     /// cannot be added back by a reconnect that was already in flight.
-    func recordAuthenticatedPeer(_ peer: PairedPeer, pairing: Bool) throws {
+    @discardableResult
+    func recordAuthenticatedPeer(_ peer: PairedPeer, pairing: Bool,
+                                 deferReconnectMetadata: Bool = false) throws -> PairedPeer {
         try lock.withLock {
             guard !unavailable, cachedIdentity != nil, !pending.contains(peer.id) else {
                 throw CaffeinateCryptoError.unauthorizedPeer
             }
             let previous = cachedPeers[peer.id]
+            var authenticated = peer
             if let previous {
                 guard previous.identityPublicKey == peer.identityPublicKey else {
                     throw CaffeinateCryptoError.identityKeyMismatch
                 }
+                if pairing {
+                    authenticated.lastHost = peer.lastHost ?? previous.lastHost
+                    authenticated.lastPort = peer.lastPort ?? previous.lastPort
+                } else {
+                    // Only a remembered direct address replaces the host/port
+                    // pair. Other routes preserve the latest committed hints.
+                    authenticated = previous
+                    authenticated.name = peer.name
+                    let seen = peer.lastSeenAt ?? Date()
+                    authenticated.lastSeenAt = max(previous.lastSeenAt ?? seen, seen)
+                    if let host = peer.lastHost, let port = peer.lastPort {
+                        authenticated.lastHost = host
+                        authenticated.lastPort = port
+                    }
+                    if deferReconnectMetadata { return authenticated }
+                }
             } else if !pairing || !allowCreation {
                 throw CaffeinateCryptoError.unauthorizedPeer
             }
-            cachedPeers[peer.id] = peer
+            cachedPeers[peer.id] = authenticated
             // A reconnect may proceed without saving optional last-seen
             // metadata. A new pairing must be durable before confirmation.
             if !persistPeers() && previous == nil {
                 cachedPeers.removeValue(forKey: peer.id)
                 throw CaffeinateCryptoError.unauthorizedPeer
             }
+            return authenticated
         }
     }
 

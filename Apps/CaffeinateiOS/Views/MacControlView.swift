@@ -1,82 +1,58 @@
 import SwiftUI
 import CaffeinateCore
 
-/// Primary iOS Operate-mode remote control surface for an authenticated Mac host.
+/// All four destinations share one authenticated session and command state.
 struct MacControlView: View {
     @Bindable var store: RemoteStore
     let peer: PairedPeer
+    enum Page { case control, performance, displays, activity }
+    @Binding var page: Page
     let onShowDevices: () -> Void
 
     var body: some View {
-        List {
-            if let error = store.errorMessage {
-                Section {
-                    HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(CaffeinateTheme.lockCrimson)
-                        Text(error)
-                            .font(.subheadline)
-                        Spacer()
-                        Button(String(localized: "Close")) { store.errorMessage = nil }
-                            .font(.caption)
-                    }
-                }
-            } else if store.lockPending {
-                Section {
-                    Label(store.isSendingCommand ? String(localized: "Sending lock request…")
-                                                 : String(localized: "Lock requested. Waiting for confirmation…"),
-                          systemImage: "clock")
-                        .font(.subheadline)
-                }
-            } else if let toast = store.toastMessage {
-                Section {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(CaffeinateTheme.secureGreen)
-                        Text(toast)
-                            .font(.subheadline)
-                        Spacer()
-                        Button(String(localized: "OK")) { store.toastMessage = nil }
-                            .font(.caption)
-                    }
-                }
-            }
+        TabView(selection: $page) {
+            destination(.control)
+                .tabItem { Label(String(localized: "Control"), systemImage: "switch.2") }
+                .tag(Page.control)
+            destination(.performance)
+                .tabItem { Label(String(localized: "Performance"), systemImage: "waveform.path.ecg") }
+                .tag(Page.performance)
+            destination(.displays)
+                .tabItem { Label(String(localized: "Displays"), systemImage: "display.2") }
+                .tag(Page.displays)
+            destination(.activity)
+                .tabItem { Label(String(localized: "Activity"), systemImage: "clock.arrow.circlepath") }
+                .tag(Page.activity)
+        }
+    }
 
-            if let snap = store.snapshot {
-                statusHeroSection(snap)
-                Section {
-                    if let route = store.currentRoute {
+    private func destination(_ destination: Page) -> some View {
+        List {
+            if let snap = store.snapshot, snap.deviceId == peer.id {
+                switch destination {
+                case .control:
+                    feedback
+                    statusHeroSection(snap)
+                    quickLockSection(snap)
+                    awakeControlSection(snap)
+                    Section {
                         NavigationLink {
-                            ConnectionSettingsView(store: store, peer: peer)
+                            systemDetails
                         } label: {
-                            HStack(spacing: 6) {
-                                Text(String(localized: "Connection Settings"))
-                                Spacer()
-                                Image(systemName: route.icon).foregroundStyle(.tint).accessibilityHidden(true)
-                                Text(store.currentRelayHost ?? route.label)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .font(.subheadline)
+                            Label(String(localized: "Mac Status"), systemImage: "laptopcomputer")
                         }
-                        .accessibilityIdentifier("mac.connectionSettings")
+                        .accessibilityIdentifier("mac.status")
                     }
-                    if let lastSync = store.lastSync {
-                        LabeledContent(String(localized: "Last sync"), value: lastSync.formatted(date: .abbreviated, time: .standard))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                case .performance:
+                    PerformanceSection(store: store)
+                case .displays:
+                    feedback
+                    WorkDisplaySection(store: store, snapshot: snap)
+                    displaysSection(snap)
+                case .activity:
+                    MonitoringActivitySection(store: store)
+                    eventsSection(snap)
                 }
-                quickLockSection(snap)
-                if snap.monitoring != nil {
-                    MonitoringSection(store: store)
-                }
-                awakeControlSection(snap)
-                hardwareTelemetrySection(snap)
-                WorkDisplaySection(store: store, snapshot: snap)
-                displaysSection(snap)
-                eventsSection(snap)
             } else {
                 if let report = store.lastReport {
                     LastReportSection(report: report, store: store)
@@ -93,8 +69,73 @@ struct MacControlView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .refreshable {
-            await store.refreshStatus()
+        .refreshable { await store.refreshStatus() }
+    }
+
+    private var systemDetails: some View {
+        List {
+            if let snap = store.snapshot, snap.deviceId == peer.id {
+                hardwareTelemetrySection(snap)
+                Section {
+                    Label(String(localized: "End-to-end encrypted"), systemImage: "lock.shield.fill")
+                        .foregroundStyle(CaffeinateTheme.secureGreen)
+                    LabeledContent(String(localized: "Last sync")) {
+                        if let synced = store.lastSync {
+                            Text(synced.formatted(date: .abbreviated, time: .standard))
+                        }
+                    }
+                    Text(String(localized: "E2EE fingerprint \(peer.fingerprint)")).font(.footnote.monospaced())
+                }
+                Section {
+                    Button(action: onShowDevices) {
+                        Label(String(localized: "Paired Devices and Keys"), systemImage: "key.horizontal")
+                    }
+                }
+            } else {
+                if let report = store.lastReport, report.deviceID == peer.id {
+                    LastReportSection(report: report, store: store)
+                } else {
+                    Text(String(localized: "Not connected to a Mac."))
+                }
+            }
+        }
+        .navigationTitle(String(localized: "Mac Status"))
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await store.refreshStatus() }
+    }
+
+    @ViewBuilder private var feedback: some View {
+        if let error = store.errorMessage {
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(CaffeinateTheme.lockCrimson)
+                    Text(error)
+                        .font(.subheadline)
+                    Spacer()
+                    Button(String(localized: "Close")) { store.errorMessage = nil }
+                        .font(.caption)
+                }
+            }
+        } else if store.lockPending {
+            Section {
+                Label(store.isSendingCommand ? String(localized: "Sending lock request…")
+                                             : String(localized: "Lock requested. Waiting for confirmation…"),
+                      systemImage: "clock")
+                    .font(.subheadline)
+            }
+        } else if let toast = store.toastMessage {
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(CaffeinateTheme.secureGreen)
+                    Text(toast)
+                        .font(.subheadline)
+                    Spacer()
+                    Button(String(localized: "OK")) { store.toastMessage = nil }
+                        .font(.caption)
+                }
+            }
         }
     }
 
@@ -105,7 +146,7 @@ struct MacControlView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     Image(systemName: CaffeinateTheme.symbol(for: snap.awakeMode))
-                        .font(.system(size: 28, weight: .semibold))
+                        .font(.title.weight(.semibold))
                         .foregroundStyle(CaffeinateTheme.accent(for: snap.awakeMode))
                         .frame(width: 40, height: 40)
 
@@ -123,34 +164,48 @@ struct MacControlView: View {
                     lockBadge(snap)
                 }
 
-                Divider()
-
-                HStack(spacing: 12) {
-                    Label(String(localized: "End-to-end encrypted"), systemImage: "lock.shield.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(CaffeinateTheme.secureGreen)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Spacer(minLength: 0)
-
-                    if let exp = snap.expiresAt {
-                        Label(String(localized: "\(DurationFormatter.formatRemaining(until: exp)) left"), systemImage: "timer")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Button {
-                            onShowDevices()
-                        } label: {
-                            Text(peer.fingerprint)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
+                if let exp = snap.expiresAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Label(String(localized: "\(DurationFormatter.formatRemaining(until: exp, now: context.date)) left"),
+                              systemImage: "timer")
+                            .font(.subheadline.monospacedDigit().weight(.medium))
                     }
                 }
             }
             .padding(.vertical, 4)
+            if let route = store.currentRoute {
+                NavigationLink {
+                    ConnectionSettingsView(store: store, peer: peer)
+                } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            routeLabel(route)
+                            Spacer()
+                            lastSync
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            routeLabel(route)
+                            lastSync
+                        }
+                    }
+                }
+                .accessibilityLabel(String(localized: "Connection Settings"))
+                .accessibilityValue(store.currentRelayHost ?? route.label)
+                .accessibilityIdentifier("mac.connectionSettings")
+            }
+        }
+    }
+
+    private func routeLabel(_ route: RemoteRoute) -> some View {
+        Label(store.currentRelayHost ?? route.label, systemImage: route.icon)
+            .font(.subheadline)
+            .lineLimit(1).truncationMode(.middle)
+    }
+
+    @ViewBuilder private var lastSync: some View {
+        if let synced = store.lastSync {
+            Label(synced.formatted(date: .omitted, time: .standard), systemImage: "lock.shield.fill")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
 

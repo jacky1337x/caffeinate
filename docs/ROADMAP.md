@@ -21,9 +21,9 @@
 | --- | --- |
 | [工程生成](../project.yml) | 连续生成工程后，工程文件、两端 Info.plist 和 Mac entitlements 的校验值保持一致。两个产物都有应用图标、Bonjour、局域网说明，Mac 保留菜单栏声明，iOS 保留相机说明 |
 | [语言资源](../SharedUI/Resources/) | 应用和共享包的文案均有英语、简体中文、繁体中文。独立程序加载 Mac 构建资源验证了 `en-US`、`zh-CN`、`zh-TW` 和 `zh-HK` 的语言匹配，以及仅有法语偏好时回退到英语 |
-| [共享包测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/) | 截至 2027-01-01，共享包共 48 项。默认运行 41 项，其余按需启用本机中继或公网测试。真实 TCP 环回测试覆盖内置线路同步、旧版兼容、配对、立即重连、回执中断后无重发、撤销配对、工作屏控制和监控摘要开关。命令使用模拟 Mac 状态 |
-| [无宿主测试](../Tests/CaffeinateMacTests/) | 截至 2027-01-01，247 项通过（含主动启用的公网切换测试）。覆盖配对和局域网发现去重、多设备和多条中继、双屏断开、供电与退出、虚拟屏、授权延迟、离线摘要、诊断报告、多语言资源以及 [iPhone 日志](../Tests/CaffeinateMacTests/PhoneDiagnosticsTests.swift)的保留期限、清空、隐私和错误分类 |
-| [iOS 界面测试](../Tests/CaffeinateiOSUITests/CaffeinateiOSUITests.swift) | iOS 27.3 的 iPhone 15 Pro 浅色和 iPhone SE（第 3 代）深色模拟器各运行六项 XCUITest。覆盖多工作站配对与切换、中继排序、内置线路自动开通与停用、三种语言、配对输入、相机不可用、加密回环配对、定时、模拟锁屏、回前台不重复指令、断线只读摘要和日志导出。仅 Debug 模拟器在测试标记生效时使用临时身份并跳过 Bonjour 浏览。 |
+| [共享包测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/) | 截至 2027-01-01，共享包共 53 项。默认运行 46 项，其余按需启用本机中继或公网测试。真实 TCP 环回测试覆盖内置线路同步、旧版兼容、配对、立即重连、回执中断后无重发、撤销配对、工作屏控制和监控摘要开关。命令使用模拟 Mac 状态 |
+| [无宿主测试](../Tests/CaffeinateMacTests/) | 截至 2027-01-01，256 项通过（含主动启用的公网切换测试）。覆盖配对和局域网发现去重、多设备和多条中继、双屏断开、供电与退出、虚拟屏、授权延迟、离线摘要、诊断报告、多语言资源以及 [iPhone 日志](../Tests/CaffeinateMacTests/PhoneDiagnosticsTests.swift)的保留期限、清空、隐私和错误分类 |
+| [iOS 界面测试](../Tests/CaffeinateiOSUITests/CaffeinateiOSUITests.swift) | iOS 27.3 的 iPhone 15 Pro 浅色和 iPhone SE（第 3 代）深色模拟器各运行七项 XCUITest。覆盖四页导航、性能实时推送与停止共享、多工作站配对与切换、中继排序、内置线路自动开通与停用、三种语言、配对输入、相机不可用、加密回环配对、定时、模拟锁屏、回前台不重复指令、断线只读摘要和日志导出。仅 Debug 模拟器在测试标记生效时使用临时身份并跳过 Bonjour 浏览。 |
 | [日志导出](../scripts/test-ios.sh) | 在临时模拟器制造配对错误，重启后核对原因分类及敏感输入是否已排除，保存到系统「文件」，打开分享面板并验证清空。删除模拟器前逐字节比较保存的 JSON 和应用内预览。 |
 | [主屏图标](../Tests/CaffeinateiOSUITests/HomePreview.swift) | 在独立的 iPhone 15 Pro 模拟器切换默认、深色、透明和色调外观。每种外观保存主屏与图标截图。 |
 
@@ -116,6 +116,8 @@
 | [Swift 与 Go 互通](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/LANIntegrationTests.swift) | 四项本机跨进程测试通过。覆盖同一手机并行登记两条线路、两台手机、独立停用直连、撤销配对、中继重启与重新认证。已执行但丢失回执的模拟锁屏未重发，停用线路时仍在排队的模拟锁屏未执行 |
 
 **多设备和多中继。** 两端均支持按配对分别配置多条线路，兼容旧版单条记录。已用临时身份验证同名 Mac 互不串用、两部手机各自保存线路、顺序和启用状态独立、失联提醒不随排序迁移，以及首选中继不可用时连接 `caff.o.ke`、局域网恢复时返回直连、直连断开后重新经托管中继读回状态。切换过程中只主动读取状态。
+
+**重连回归。** 对已固定身份的多个真实 TCP 候选分别挂起状态回执，验证先到的有效回复接手，后到的回复不能改变当前状态或最近地址。切换设备、断开、后台、错误身份和重复网络通知均有覆盖。设置 `TEST_RUNNER_CAFFEINATE_TEST_PUBLIC_ISSUE=1 make test-mac` 还会让局域网状态读取持续等待，同时使用临时设备连接公网中继。测试在本机模拟蜂窝路径，不代表真机 5G 时延。
 
 **待真机验证。** Swift 与 Go 的跨进程测试使用专用的本机回环 WS 和模拟 Mac 状态。另需在 iPhone 和 Mac 上配置设备信任的 WSS 证书，经实际私有网络、Wi-Fi 和蜂窝网依次验证自动与指定线路、后台恢复、证书与令牌更新、中继停机后恢复直连。单独检查 Mac 状态、任务进度和命令执行次数。
 

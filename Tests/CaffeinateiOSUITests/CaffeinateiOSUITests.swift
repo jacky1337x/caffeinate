@@ -250,6 +250,76 @@ final class CaffeinateiOSUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Connection Settings"].exists)
     }
 
+    func testConnectedTabsAndLivePerformance() async throws {
+        let mac = SimulatedMac(clockOffset: -90)
+        defer { mac.stop() }
+        let app = launch()
+        defer { app.terminate() }
+        openManualPairing(app)
+        fillCode(try await mac.start(), in: app)
+        app.buttons["pairing.submit"].tap()
+
+        // iPadOS exposes the system's floating tabs as cells, not a TabBar.
+        func tab(_ label: String) -> XCUIElement {
+            if app.tabBars.firstMatch.exists { return app.tabBars.buttons[label] }
+            return app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        let lock = app.buttons["mac.lock"]
+        XCTAssertTrue(lock.waitForExistence(timeout: 15))
+        XCTAssertTrue(tab("Control").exists)
+        capture(app, "Control-en")
+        tab("Performance").tap()
+        let elements = app.descendants(matching: .any)
+        let unavailable = elements["performance.unavailable"].firstMatch
+        let cpu = elements["performance.cpu"].firstMatch
+        let memory = elements["performance.memory"].firstMatch
+        let network = elements["performance.network"].firstMatch
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        capture(app, "PerformanceSetup-en")
+        XCTAssertFalse(cpu.exists)
+
+        func cpuReading(_ percent: Int) -> XCUIElement {
+            elements.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@",
+                                          "performance.cpu", "\(percent)%")).firstMatch
+        }
+        await mac.pushMonitoring(cpuPercent: 18)
+        XCTAssertTrue(cpu.waitForExistence(timeout: 5))
+        XCTAssertTrue(cpuReading(18).waitForExistence(timeout: 5))
+        XCTAssertFalse(unavailable.exists)
+        // The second reading must arrive on the open page, without a refresh.
+        for percent in [22, 25, 21, 19, 28, 36, 42, 39, 47,
+                        56, 71, 74, 62, 52, 48, 57, 49, 34, 31,
+                        27, 24, 26, 32, 38, 44, 53, 61, 68, 73,
+                        63, 59, 48, 37, 32, 29, 34, 42, 35, 27] {
+            await mac.pushMonitoring(cpuPercent: Double(percent))
+        }
+        XCTAssertTrue(cpuReading(27).waitForExistence(timeout: 5))
+        capture(app, "Performance-en")
+        // A short screen may not materialize the bottom rows of the list.
+        if !memory.exists { app.swipeUp() }
+        XCTAssertTrue(memory.waitForExistence(timeout: 5))
+        if !network.exists || !network.isHittable { app.swipeUp() }
+        XCTAssertTrue(network.waitForExistence(timeout: 5))
+        capture(app, "PerformanceNetwork-en")
+        await mac.pushMonitoring(cpuPercent: nil)
+        XCTAssertTrue(unavailable.waitForExistence(timeout: 5))
+        XCTAssertFalse(cpu.exists || memory.exists || network.exists)
+
+        for (name, heading) in [("Displays", "Work Displays"), ("Activity", "Recent Events")] {
+            tab(name).tap()
+            let title = elements.matching(NSPredicate(format: "label ==[c] %@", heading)).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            capture(app, name + "-en")
+        }
+        tab("Control").tap()
+        XCTAssertTrue(lock.waitForExistence(timeout: 5))
+        XCTAssertTrue(lock.isHittable && lock.isEnabled)
+        lock.tap()
+        XCTAssertTrue(lock.wait(for: \.label, toEqual: "Mac locked", timeout: 6))
+        let locks = await mac.lockCount
+        XCTAssertEqual(locks, 1)
+    }
+
     func testPairLockReconnectAndLoseContact() async throws {
         let mac = SimulatedMac()
         defer { mac.stop() }
@@ -312,8 +382,13 @@ final class CaffeinateiOSUITests: XCTestCase {
         let json = preview.label
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         let records = try XCTUnwrap(report["entries"] as? [[String: Any]])
+        // The journal intentionally survives launches. Only this pairing
+        // and its reconnect belong to this scenario.
+        let pairing = try XCTUnwrap(records.lastIndex {
+            $0["event"] as? String == "pairing" && $0["outcome"] as? String == "started"
+        })
         func count(_ event: String, _ outcome: String) -> Int {
-            records.filter { $0["event"] as? String == event && $0["outcome"] as? String == outcome }.count
+            records[pairing...].filter { $0["event"] as? String == event && $0["outcome"] as? String == outcome }.count
         }
         XCTAssertGreaterThanOrEqual(count("sync", "succeeded"), 2)
         XCTAssertEqual(count("lock", "succeeded"), 1)

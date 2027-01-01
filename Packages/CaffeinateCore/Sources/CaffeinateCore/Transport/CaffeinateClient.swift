@@ -130,9 +130,18 @@ public struct CaffeinateClientCallbacks: Sendable {
 /// and issue encrypted remote commands (toggle awake / clamshell shield / one-click lock screen).
 public final class CaffeinateClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.caffeinate.lan.client", qos: .userInitiated)
+    private let queueKey = DispatchSpecificKey<Bool>()
     private let clientName: String
     private let trustStore: TrustStore
+    private let deferReconnectMetadata: Bool
     private let callbacks: CaffeinateClientCallbacks
+
+    private enum ReconnectState { case active, awaitingStatus, ready }
+    private var reconnectState: ReconnectState = .active
+    // A candidate can close after the handshake or status continuation
+    // resumes, before its caller runs again. Preserve the actual cause so
+    // transport loss permits fallback and protocol failures still stop it.
+    private var reconnectFailure: (any Error)?
 
     // Cancellation can deliver callbacks after a new connection is already live.
     // Pin each callback to the link on which it was registered.
@@ -166,11 +175,14 @@ public final class CaffeinateClient: @unchecked Sendable {
     public init(
         clientName: String,
         trustStore: TrustStore,
+        deferReconnectMetadata: Bool = false,
         callbacks: CaffeinateClientCallbacks = CaffeinateClientCallbacks()
     ) {
         self.clientName = clientName
         self.trustStore = trustStore
+        self.deferReconnectMetadata = deferReconnectMetadata
         self.callbacks = callbacks
+        queue.setSpecific(key: queueKey, value: true)
     }
 
     public var identity: DeviceIdentity {
@@ -214,8 +226,8 @@ public final class CaffeinateClient: @unchecked Sendable {
         rememberEndpoint: Bool = true
     ) async throws -> PairedPeer {
         try verifyPin(peer)
-        var hostHint = peer.lastHost
-        var portHint = peer.lastPort
+        var hostHint: String?
+        var portHint: UInt16?
         if rememberEndpoint, case .hostPort(let h, let p) = endpoint {
             hostHint = "\(h)"
             portHint = p.rawValue
@@ -240,6 +252,33 @@ public final class CaffeinateClient: @unchecked Sendable {
     private func verifyPin(_ peer: PairedPeer) throws {
         guard let stored = trustStore.peer(id: peer.id) else { throw CaffeinateCryptoError.unauthorizedPeer }
         guard stored.identityPublicKey == peer.identityPublicKey else { throw CaffeinateCryptoError.identityKeyMismatch }
+    }
+
+    /// Commit the selected candidate only after a successful getStatus on
+    /// this connection. Pairing and ordinary reconnects commit automatically.
+    public func acceptReconnect() throws {
+        try Task.checkCancellation()
+        if DispatchQueue.getSpecific(key: queueKey) == true { return try acceptOnQueue() }
+        try queue.sync { try acceptOnQueue() }
+    }
+
+    private func acceptOnQueue() throws {
+        guard !isClosed, isAuthenticated, connection != nil, var peer = connectedPeer else {
+            throw reconnectFailure ?? CaffeinateClientError.connectionClosed
+        }
+        guard reconnectState != .awaitingStatus else { throw CaffeinateClientError.notConnected }
+        do {
+            guard reconnectState == .ready else { return try verifyPin(peer) }
+            // The peer returned at handshake time may have inherited stale
+            // hints. Supply only hints observed by this particular connection.
+            peer.lastHost = currentHostHint
+            peer.lastPort = currentPortHint
+            connectedPeer = try trustStore.recordAuthenticatedPeer(peer, pairing: false)
+            reconnectState = .active
+        } catch {
+            teardown(error: error, notifyState: .failed(error.localizedDescription))
+            throw error
+        }
     }
 
     /// Only transport unavailability permits trying another user-selected route.
@@ -276,6 +315,10 @@ public final class CaffeinateClient: @unchecked Sendable {
         let requestId = UUID()
         return try await withCheckedThrowingContinuation { continuation in
             queue.async {
+                guard self.reconnectState == .active || command == .getStatus else {
+                    continuation.resume(throwing: CaffeinateClientError.notConnected)
+                    return
+                }
                 self.sendRequest(.command(requestId: requestId, command: command), id: requestId,
                                  reply: .command(isStatus: command == .getStatus, continuation), timeout: timeoutSeconds)
             }
@@ -292,7 +335,7 @@ public final class CaffeinateClient: @unchecked Sendable {
                     continuation.resume(throwing: CaffeinateClientError.notConnected)
                     return
                 }
-                guard self.hostedRelayAdvertised, self.connection is TCPLink else {
+                guard self.reconnectState == .active, self.hostedRelayAdvertised, self.connection is TCPLink else {
                     continuation.resume(returning: nil)
                     return
                 }
@@ -313,7 +356,7 @@ public final class CaffeinateClient: @unchecked Sendable {
 
     private func sendRequest(_ message: WireMessage, id: UUID, reply: PendingRequest, timeout: TimeInterval) {
         guard !isClosed, isAuthenticated, let cipher, let connection else {
-            reply.fail(CaffeinateClientError.notConnected)
+            reply.fail(reconnectFailure ?? CaffeinateClientError.notConnected)
             return
         }
         do {
@@ -331,6 +374,12 @@ public final class CaffeinateClient: @unchecked Sendable {
 
     // MARK: - Internal Connection & Handshake
 
+    // Per-open flag, read and written only on this client's queue. Cancellation
+    // can enqueue before the start block even after the task's last check.
+    private final class Opening: @unchecked Sendable {
+        var cancelled = false
+    }
+
     private func openConnection(
         link: any FrameLink,
         expectedServerId: UUID?,
@@ -339,57 +388,70 @@ public final class CaffeinateClient: @unchecked Sendable {
         hostHint: String?,
         portHint: UInt16?
     ) async throws -> PairedPeer {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async { [weak self, link] in
-                guard let self else {
-                    continuation.resume(throwing: CaffeinateClientError.connectionClosed)
+        let opening = Opening()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
                     return
                 }
+                queue.async { [self, link] in
+                    guard !opening.cancelled else {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    self.teardown(error: nil, notifyState: nil)
+                    self.reconnectFailure = nil
 
-                self.teardown(error: nil, notifyState: nil)
-
-                let identity: DeviceIdentity
-                do { identity = try self.trustStore.prepareIdentity() }
-                catch { continuation.resume(throwing: error); return }
-                self.connection = link
-                self.isPairing = pairingSecret != nil
-                self.handshake = ClientHandshakeMachine(
-                    localIdentity: identity,
-                    clientName: self.clientName,
-                    expectedServerId: expectedServerId,
-                    expectedServerPublicKey: expectedServerPublicKey,
-                    pairingSecret: pairingSecret
-                )
-                self.cipher = nil
-                self.connectedPeer = nil
-                self.currentHostHint = hostHint
-                self.currentPortHint = portHint
-                self.isAuthenticated = false
-                self.isClosed = false
-                self.handshakeContinuation = continuation
-                self.callbacks.onStateChanged(.connecting)
-
-                let timeoutItem = DispatchWorkItem { [weak self, weak link] in
-                    guard let self, let link, self.connection === link, !self.isAuthenticated else { return }
-                    self.teardown(
-                        error: CaffeinateClientError.commandTimedOut,
-                        notifyState: .failed(String(localized: "Connection or handshake timed out", bundle: .module))
+                    let identity: DeviceIdentity
+                    do { identity = try self.trustStore.prepareIdentity() }
+                    catch { continuation.resume(throwing: error); return }
+                    self.connection = link
+                    self.isPairing = pairingSecret != nil
+                    self.handshake = ClientHandshakeMachine(
+                        localIdentity: identity,
+                        clientName: self.clientName,
+                        expectedServerId: expectedServerId,
+                        expectedServerPublicKey: expectedServerPublicKey,
+                        pairingSecret: pairingSecret
                     )
-                }
-                self.handshakeTimeout = timeoutItem
-                self.queue.asyncAfter(deadline: .now() + 10, execute: timeoutItem)
+                    self.cipher = nil
+                    self.connectedPeer = nil
+                    self.currentHostHint = hostHint
+                    self.currentPortHint = portHint
+                    self.isAuthenticated = false
+                    self.isClosed = false
+                    self.handshakeContinuation = continuation
+                    self.callbacks.onStateChanged(.connecting)
 
-                link.start(on: self.queue, ready: { [weak self, weak link] in
-                    guard let self, let link, self.connection === link else { return }
-                    self.callbacks.onStateChanged(.handshaking)
-                    self.startHandshake()
-                    self.readNextFrame()
-                }, closed: { [weak self, weak link] error in
-                    guard let self, let link, self.connection === link else { return }
-                    let state: ClientConnectionState = self.isAuthenticated && Self.canTryNextRoute(after: error)
-                        ? .disconnected : .failed(error.localizedDescription)
-                    self.teardown(error: error, notifyState: state)
-                })
+                    let timeoutItem = DispatchWorkItem { [weak self, weak link] in
+                        guard let self, let link, self.connection === link, !self.isAuthenticated else { return }
+                        self.teardown(
+                            error: CaffeinateClientError.commandTimedOut,
+                            notifyState: .failed(String(localized: "Connection or handshake timed out", bundle: .module))
+                        )
+                    }
+                    self.handshakeTimeout = timeoutItem
+                    self.queue.asyncAfter(deadline: .now() + 10, execute: timeoutItem)
+
+                    link.start(on: self.queue, ready: { [weak self, weak link] in
+                        guard let self, let link, self.connection === link else { return }
+                        self.callbacks.onStateChanged(.handshaking)
+                        self.startHandshake()
+                        self.readNextFrame()
+                    }, closed: { [weak self, weak link] error in
+                        guard let self, let link, self.connection === link else { return }
+                        let state: ClientConnectionState = self.isAuthenticated && Self.canTryNextRoute(after: error)
+                            ? .disconnected : .failed(error.localizedDescription)
+                        self.teardown(error: error, notifyState: state)
+                    })
+                }
+            }
+        } onCancel: {
+            self.queue.async {
+                opening.cancelled = true
+                guard self.connection === link else { return }
+                self.teardown(error: CancellationError(), notifyState: .disconnected)
             }
         }
     }
@@ -443,18 +505,18 @@ public final class CaffeinateClient: @unchecked Sendable {
                         teardown(error: CaffeinateCryptoError.handshakeNotComplete, notifyState: .failed(String(localized: "Unexpected handshake state", bundle: .module)))
                         return
                     }
-                    if !isPairing {
-                        try verifyPin(serverPeer)
-                        guard !ready.pairedNow else { throw CaffeinateCryptoError.unauthorizedPeer }
-                    }
-                    serverPeer.lastHost = currentHostHint ?? trustStore.peer(id: serverPeer.id)?.lastHost
-                    serverPeer.lastPort = currentPortHint ?? trustStore.peer(id: serverPeer.id)?.lastPort
+                    guard isPairing || !ready.pairedNow else { throw CaffeinateCryptoError.unauthorizedPeer }
+                    serverPeer.lastHost = currentHostHint
+                    serverPeer.lastPort = currentPortHint
                     serverPeer.lastSeenAt = Date()
-                    try trustStore.recordAuthenticatedPeer(serverPeer, pairing: isPairing)
+                    serverPeer = try trustStore.recordAuthenticatedPeer(
+                        serverPeer, pairing: isPairing, deferReconnectMetadata: deferReconnectMetadata
+                    )
 
                     self.cipher = establishedCipher
                     self.connectedPeer = serverPeer
                     self.isAuthenticated = true
+                    self.reconnectState = deferReconnectMetadata && !isPairing ? .awaitingStatus : .active
                     self.handshakeTimeout?.cancel()
                     self.handshakeTimeout = nil
 
@@ -496,12 +558,14 @@ public final class CaffeinateClient: @unchecked Sendable {
         case .statusUpdate(let snapshot):
             callbacks.onSnapshotReceived(snapshot)
         case .commandResult(let requestId, let ok, let msg, let snapshot, let version):
-            callbacks.onSnapshotReceived(snapshot)
-            guard case .command(let isStatus, let reply)? = pendingRequests[requestId] else { return }
-            pendingRequests[requestId] = nil
-            if isStatus {
-                hostedRelayAdvertised = ok && version == 1 && connection is TCPLink && snapshot.deviceId == connectedPeer?.id
+            if case .command(true, _)? = pendingRequests[requestId] {
+                let verified = ok && snapshot.deviceId == connectedPeer?.id
+                if reconnectState != .active { reconnectState = verified ? .ready : .awaitingStatus }
+                hostedRelayAdvertised = verified && version == 1 && connection is TCPLink
             }
+            callbacks.onSnapshotReceived(snapshot)
+            guard case .command(_, let reply)? = pendingRequests[requestId] else { return }
+            pendingRequests[requestId] = nil
             reply.resume(returning: (ok, msg, snapshot))
         case .hostedRelayResult(let requestId, let configuration):
             guard case .hostedRelay(let reply)? = pendingRequests[requestId], let peer = connectedPeer,
@@ -528,8 +592,11 @@ public final class CaffeinateClient: @unchecked Sendable {
 
     private func teardown(error: (any Error)?, notifyState: ClientConnectionState?) {
         let wasClosed = isClosed
+        let resumeError = error ?? CaffeinateClientError.connectionClosed
+        if reconnectState != .active { reconnectFailure = resumeError }
         isClosed = true
         isAuthenticated = false
+        reconnectState = .active
         hostedRelayAdvertised = false
         handshakeTimeout?.cancel()
         handshakeTimeout = nil
@@ -539,7 +606,6 @@ public final class CaffeinateClient: @unchecked Sendable {
         connection?.cancel()
         connection = nil
 
-        let resumeError = error ?? CaffeinateClientError.connectionClosed
         if let cont = handshakeContinuation {
             handshakeContinuation = nil
             cont.resume(throwing: resumeError)
