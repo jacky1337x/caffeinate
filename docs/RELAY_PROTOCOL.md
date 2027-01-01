@@ -137,3 +137,7 @@ Go 服务按方向顺序转发，写入超过 8 秒或任一端断开就释放�
 - `make test-relay` 运行 [Go 测试](../Services/relay/relay_test.go)、竞态检查和 [Swift 与 Go 回环互通](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/LANIntegrationTests.swift)。覆盖两台手机独立连接、直连停用后中继仍可用、停用线路取消未执行的命令、撤销信任、锁屏回执中断后恢复直连且只执行一次、拒绝错误令牌和中继重启后重新登记。Swift 回环使用模拟 Mac 与本机临时端口。
 - `make test-cloudflare` 在本机 workerd 运行同一组四项中继测试和订阅生命周期测试，同时检查对象休眠、闹钟、APNs 模拟响应及两种模式的构建预检。
 - 真机验收需使用设备信任的 WSS 证书，依次验证局域网、私有网络、中继和返回直连。停掉中继后检查 Mac 本地策略和可达的直连路径。分别记录线路、状态与失败原因，避免记录凭据。
+
+**定位 CI 超时。** [工作流](../.github/workflows/ci.yml) 将 Go 竞态测试、Worker 预检和两组 Swift 互通分开执行。可用 `make test-go-interop` 单独复现 Swift 与 Go 互通，或先运行 `make test-worker` 再用 `make test-worker-interop` 复现 Worker 互通。两组互通在 CI 中分别限时 4 分钟和 3 分钟，日志实时显示 XCTest 用例。测试进程只使用临时凭据和本机回环地址。
+
+[测试辅助程序](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/RelayFixtureTests.swift) 最多等待 5 秒取得完整的监听地址。停止时先发 SIGTERM，3 秒内仍未退出才向该测试子进程发 SIGKILL，并最多等待 2 秒回收。需要强制停止时用例会失败，日志包含出错阶段和经过脱敏的子进程输出。运行 `swift test --package-path Packages/CaffeinateCore --filter RelayFixtureTests` 可单独验证启动、取消和超时清理。

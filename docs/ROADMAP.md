@@ -142,7 +142,7 @@ Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管
 | 检查 | 验证结果 |
 | --- | --- |
 | [XPC 传输](../Tests/CaffeinateMacTests/SessionTransportTests.swift) | 匿名端点验证双向签名要求、拒绝错误身份、超时、消息上限、连接中断与退出回执 |
-| [跨进程 XPC](../scripts/check-session-transport.sh) | 临时签名应用启动两个私有 XPC 进程。确认第一个模拟界面进程已退出，另一个进程重新发现同一服务并读到连续计数，核对随机偏好域的双向读写与停止应答。此测试未注册正式 LaunchAgent |
+| [跨进程 XPC](../scripts/check-session-transport.sh) | 临时签名应用启动两个私有 XPC 进程。确认第一个模拟界面已退出，重新发现相同 PID 的服务，检查连续计数、随机偏好域双向读写和停止应答。仅测试进程通过独立连接确认应答已送达，再检查服务退出。未注册正式 LaunchAgent |
 | [服务与精简控制台](../Tests/CaffeinateMacTests/ServiceSessionTests.swift) | 使用临时配置、内存配对记录、模拟电源和显示器。界面断开后定时与 caff 继续运行，转电池释放虚拟屏。通过本机 TCP 加密回环连接模拟手机，切换模式、请求锁屏、确认状态并重新连接界面。退出恢复失败时禁止取消注册。另验证过期请求、关闭 CLI、钥匙串数据损坏与回执丢失 |
 | [临时 LaunchAgent](../scripts/check-launch-agent.sh) | `make test-agent` 在当前 Aqua 会话按需启动独立签名的测试进程。复用正式 AppKit 服务宿主、XPC、配置和会话逻辑，使用模拟电源、显示器及锁屏，固定临时配置和内存身份。核对 UI 进程退出后同一 PID 和定时截止时间、随包 CLI、SIGTERM 正常退出、强制中断后恢复原定时、只读重连与空闲退出。由 launchctl 加载临时描述，未经过 SMAppService 审批 |
 | [身份与配对存储](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/TrustStoreTests.swift) | 记录不可读或消失时禁止覆盖，保存失败不确认新配对，撤销写入失败时立即阻止原设备并可跨进程重试。[独立钥匙串](../Tests/SessionTrustProbe/Probe.swift)验证同一临时签名程序的两个进程读回相同身份和配对，仅操作临时文件钥匙串 |

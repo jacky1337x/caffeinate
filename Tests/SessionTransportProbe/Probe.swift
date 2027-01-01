@@ -1,10 +1,11 @@
 import Foundation
 
 // A private embedded service can vend an endpoint without installing a
-// launchd job. Only discovery uses this interface. The actual requests use
-// SessionListener and SessionConnection with their production signing checks.
+// launchd job. Discovery and fixture lifetime use this interface. The actual
+// requests use SessionListener and SessionConnection with production checks.
 @objc private protocol Discovery {
     func endpoint(reply: @escaping @Sendable (NSXPCListenerEndpoint) -> Void)
+    func acknowledgeStop()
 }
 
 // A second private XPC process plays the first GUI. Keep its connection
@@ -17,11 +18,13 @@ import Foundation
 private final class Broker: NSObject, NSXPCListenerDelegate, Discovery, DisposableUI, Sendable {
     let address: NSXPCListenerEndpoint?
     let requirement: String
+    private let stopSent = DispatchGroup()
     @MainActor private var client: SessionConnection?
 
     init(address: NSXPCListenerEndpoint?, requirement: String) {
         self.address = address
         self.requirement = requirement
+        if address != nil { stopSent.enter() }
     }
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
@@ -35,6 +38,13 @@ private final class Broker: NSObject, NSXPCListenerDelegate, Discovery, Disposab
 
     func endpoint(reply: @escaping @Sendable (NSXPCListenerEndpoint) -> Void) {
         if let address { reply(address) }
+    }
+
+    // The send barrier and receipt by the host can occur in either order.
+    // Don't tear down the disposable process until both have happened.
+    func didSendStop() { stopSent.leave() }
+    func acknowledgeStop() {
+        stopSent.notify(queue: .main) { exit(EXIT_SUCCESS) }
     }
 
     func visit(_ endpoint: NSXPCListenerEndpoint, nonce: Data, reply: @escaping @Sendable (Data) -> Void) {
@@ -58,6 +68,10 @@ struct Probe {
     static let service = host + ".service"
     static let ui = host + ".ui"
     static let stop = Data("stop".utf8)
+    static func stage(_ message: String) {
+        FileHandle.standardError.write(Data("[XPC probe] \(message)\n".utf8))
+    }
+
     static var app: URL {
         let bundle = Bundle.main.bundleURL
         if Bundle.main.bundleIdentifier == host { return bundle }
@@ -87,13 +101,13 @@ struct Probe {
         if Bundle.main.bundleIdentifier != host {
             let requirement = try SessionPeer.requirement(for: app, identifier: host)
             let address = Bundle.main.bundleIdentifier == service ? NSXPCListener.anonymous() : nil
+            let broker = Broker(address: address?.endpoint, requirement: requirement)
             let session = try address.map { listener in
                 // Pin both signed clients. The service sees the disposable
                 // child first, then the host after the child has exited.
                 let clients = try "(\(requirement)) or (\(uiRequirement()))"
-                return serve(on: listener, requirement: clients)
+                return serve(on: listener, requirement: clients, broker: broker)
             }
-            let broker = Broker(address: address?.endpoint, requirement: requirement)
             let listener = NSXPCListener.service()
             listener.delegate = broker
             withExtendedLifetime((session, broker)) { listener.resume() }
@@ -111,10 +125,10 @@ struct Probe {
         }
     }
 
-    static func serve(on address: NSXPCListener, requirement: String) -> SessionListener {
+    private static func serve(on address: NSXPCListener, requirement: String, broker: Broker) -> SessionListener {
         var count = 0
         let session = SessionListener(listener: address, requirement: requirement, onReplySent: { data in
-            if data == stop { exit(EXIT_SUCCESS) }
+            if data == stop { broker.didSendStop() }
         }) { payload in
             if payload == stop { return stop }
             guard let nonce = UUID(uuidString: String(decoding: payload, as: UTF8.self)),
@@ -129,12 +143,15 @@ struct Probe {
         return session
     }
 
-    static func discover() async throws -> NSXPCListenerEndpoint {
+    static func discoveryConnection() throws -> NSXPCConnection {
         let broker = NSXPCConnection(serviceName: service)
-        defer { broker.invalidate() }
         broker.setCodeSigningRequirement(try serviceRequirement())
         broker.remoteObjectInterface = NSXPCInterface(with: Discovery.self)
         broker.activate()
+        return broker
+    }
+
+    static func discover(_ broker: NSXPCConnection) async throws -> NSXPCListenerEndpoint {
         return try await withCheckedThrowingContinuation { continuation in
             let proxy = broker.remoteObjectProxyWithErrorHandler { continuation.resume(throwing: $0) }
             guard let discovery = proxy as? Discovery else {
@@ -145,8 +162,7 @@ struct Probe {
         }
     }
 
-    static func firstVisit(_ nonce: Data) async throws -> (pid_t, Receipt) {
-        let address = try await discover()
+    static func firstVisit(_ nonce: Data, address: NSXPCListenerEndpoint) async throws -> (pid_t, Receipt) {
         let child = NSXPCConnection(serviceName: ui)
         defer { child.invalidate() }
         child.setCodeSigningRequirement(try uiRequirement())
@@ -164,7 +180,14 @@ struct Probe {
         guard pid > 0, pid != getpid(), let client = child.remoteObjectProxy as? DisposableUI else {
             throw SessionTransportError.identity
         }
+        let receipt = try JSONDecoder().decode(Receipt.self, from: response)
+        stage("Waiting for the first UI (PID \(pid)) to exit")
         client.finish()
+        try await waitForExit(pid)
+        return (pid, receipt)
+    }
+
+    static func waitForExit(_ pid: pid_t) async throws {
         // Signal zero only checks process existence. A lost XPC connection
         // by itself would not prove that the first GUI had actually exited.
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
@@ -173,7 +196,6 @@ struct Probe {
             try await Task.sleep(for: .milliseconds(10))
         }
         guard errno == ESRCH else { throw SessionTransportError.identity }
-        return (pid, try JSONDecoder().decode(Receipt.self, from: response))
     }
 
     static func check() async throws {
@@ -191,22 +213,46 @@ struct Probe {
         defaults.set(marker, forKey: "marker")
         defaults.synchronize()
 
-        let (child, initial) = try await firstVisit(nonce)
+        // Keep discovery alive during handoff. The disposable UI still owns
+        // the only session connection until its process actually exits.
+        stage("Discovering the service for the first UI")
+        let first = try discoveryConnection()
+        defer { first.invalidate() }
+        let address = try await discover(first)
+        stage("Reading the first session reply")
+        let (child, initial) = try await firstVisit(nonce, address: address)
         defaults.synchronize()
-        guard initial.pid != getpid(), initial.pid != child, initial.count == 1, initial.payload == nonce,
+        stage("Checking the first service PID, count and shared defaults")
+        guard initial.pid > 1, initial.pid == first.processIdentifier,
+              initial.pid != getpid(), initial.pid != child, initial.count == 1, initial.payload == nonce,
               initial.marker == marker, defaults.integer(forKey: "owner") == initial.pid else {
             throw SessionTransportError.identity
         }
 
         // The host now plays the second GUI, discovering the service afresh.
-        let next = try await SessionConnection(endpoint: discover(), requirement: serviceRequirement())
+        stage("Rediscovering service PID \(initial.pid) after UI exit")
+        let second = try discoveryConnection()
+        defer { second.invalidate() }
+        let endpoint = try await discover(second)
+        guard second.processIdentifier == initial.pid else { throw SessionTransportError.identity }
+        first.invalidate()
+        let next = try SessionConnection(endpoint: endpoint, requirement: serviceRequirement())
         defer { next.invalidate() }
+        stage("Reading the reconnected session")
         let resumed = try await next.send(nonce, timeout: .seconds(5))
         let result = try JSONDecoder().decode(Receipt.self, from: resumed)
-        guard result.pid == initial.pid, result.count == 2, result.payload == nonce,
-              try await next.send(stop, timeout: .seconds(5)) == stop else {
+        stage("Checking service PID \(result.pid) and count \(result.count)")
+        guard result.pid == initial.pid, result.count == 2, result.payload == nonce, result.marker == marker else {
+            throw SessionTransportError.identity
+        }
+        stage("Waiting for the stop reply")
+        guard try await next.send(stop, timeout: .seconds(5)) == stop,
+              let control = second.remoteObjectProxy as? Discovery else {
             throw SessionTransportError.disconnected
         }
+        stage("Acknowledging the reply and waiting for service exit")
+        control.acknowledgeStop()
+        try await waitForExit(initial.pid)
         print("Cross-process XPC passed (UI \(child) exited, UI \(getpid()) reconnected to service \(initial.pid)), including shared defaults and stop.")
     }
 }

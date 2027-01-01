@@ -90,10 +90,18 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Go race checks and encrypted loopback tests
-        run: make test-relay
-      - name: Worker tests, deployment dry runs and local interoperability
-        run: make test-cloudflare
+      - name: Go vet and race checks
+        timeout-minutes: 5
+        run: make test-go
+      - name: Swift and Go encrypted loopback tests
+        timeout-minutes: 4
+        run: make test-go-interop
+      - name: Worker tests and deployment dry runs
+        timeout-minutes: 7
+        run: make test-worker
+      - name: Swift and Worker encrypted loopback tests
+        timeout-minutes: 3
+        run: make test-worker-interop
 
   release:
     name: Publish unsigned GitHub Release

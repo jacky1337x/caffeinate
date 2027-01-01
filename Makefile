@@ -5,6 +5,7 @@ MAC_APP   := $(DERIVED)/Build/Products/Debug/Caffeinate.app
 .PHONY: package-mac sign-mac check-signing notarize-mac resume-notarization check-archive test-packaging check-hardware preview-mac preview-ios-icons
 .PHONY: deploy-worker deploy-worker-dry-run
 .PHONY: version bump-build bump-patch bump-minor bump-major package-unsigned
+.PHONY: test-go test-go-interop test-worker test-worker-interop
 
 version:
 	python3 -IB scripts/version.py
@@ -29,20 +30,28 @@ test-ios: generate
 preview-ios-icons: generate
 	./scripts/test-ios.sh --icons
 
-test-relay:
-	cd Services/relay && go vet ./... && go test -race ./...
-	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	go build -C Services/relay -trimpath -o "$$tmp/relay" .; \
-	CAFFEINATE_TEST_RELAY="$$tmp/relay" swift test --package-path Packages/CaffeinateCore --filter LANIntegrationTests.testSelfHostedRelay
+test-relay: test-go
+	$(MAKE) test-go-interop
 
-test-cloudflare:
+test-go:
+	cd Services/relay && go vet ./... && go test -race -timeout 90s ./...
+
+test-go-interop:
+	sh scripts/test-relay-interop.sh go
+
+test-cloudflare: test-worker
+	$(MAKE) test-worker-interop
+
+test-worker:
 	cd Services/relay-cloudflare && npm ci --no-audit --no-fund && npm run check && npm test && \
 		npm run build && ./node_modules/.bin/cf deploy --prebuilt --mode production --dry-run && \
 		npm run build -- --mode alerts && ./node_modules/.bin/cf deploy --prebuilt --mode alerts --dry-run && \
 		CAFFEINATE_HOSTED_DOMAIN=relay.example npm run build -- --mode hosted-alerts && \
 		CAFFEINATE_HOSTED_DOMAIN=relay.example ./node_modules/.bin/cf deploy --prebuilt --mode hosted-alerts --dry-run && \
 		node scripts/hibernate.mjs
-	sh scripts/test-worker-interop.sh
+
+test-worker-interop:
+	sh scripts/test-relay-interop.sh worker
 
 # Only this explicit target starts the interactive deployment flow.
 deploy-worker:

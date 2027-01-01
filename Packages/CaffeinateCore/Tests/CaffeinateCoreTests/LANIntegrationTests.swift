@@ -138,7 +138,7 @@ final class LANIntegrationTests: XCTestCase {
             )
         )
 
-        try server.start()
+        try server.start(loopbackOnly: true)
         addTeardownBlock { server.stop() }
         await fulfillment(of: [readyExp], timeout: 5.0)
         let port = try XCTUnwrap(portBox.value)
@@ -370,33 +370,13 @@ private final class LockedBox<T>: @unchecked Sendable {
 
 #if os(macOS)
 extension LANIntegrationTests {
-    private func launchRelay(token: String, port: UInt16 = 0) async throws -> (Process, UInt16) {
+    private func launchRelay(token: String, port: UInt16 = 0) async throws -> (RelayFixture, UInt16) {
         guard let executable = ProcessInfo.processInfo.environment["CAFFEINATE_TEST_RELAY"] else {
             throw XCTSkip("Set CAFFEINATE_TEST_RELAY to a local relay test executable")
         }
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["-listen", "127.0.0.1:\(port)"]
-        process.environment = ["CAFFEINATE_RELAY_TOKEN": token]
-        process.standardOutput = output
-        try process.run()
-        addTeardownBlock {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
-        }
-        let started = expectation(description: "Test relay listening on loopback")
-        let address = LockedBox<String?>(nil)
-        DispatchQueue.global().async {
-            address.value = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            started.fulfill()
-        }
-        await fulfillment(of: [started], timeout: 5)
-        let line = try XCTUnwrap(address.value)
-        let prefix = "listening 127.0.0.1:"
-        XCTAssertTrue(line.hasPrefix(prefix))
-        return (process, try XCTUnwrap(UInt16(line.dropFirst(prefix.count))))
+        let process = try RelayFixture(executable: executable, arguments: ["-listen", "127.0.0.1:\(port)"], token: token)
+        addTeardownBlock { try await process.stop() }
+        return (process, try await process.ready(port: port))
     }
 
     func testContactWatchLifecycleWithoutRelayingDeviceData() async throws {
@@ -619,8 +599,7 @@ extension LANIntegrationTests {
         } catch RelayError.unavailable, CaffeinateClientError.notConnected {
             // The connection may already have observed the close before send.
         }
-        process.terminate()
-        process.waitUntilExit()
+        try await process.stop()
         _ = try await first.connect(to: mac, endpoint: pair.endpoint)
         let direct = try await first.sendCommand(.getStatus)
         XCTAssertTrue(direct.snapshot.isScreenLocked)
@@ -702,8 +681,7 @@ extension LANIntegrationTests {
         try pair.server.configureRelay(config, for: client.identity.deviceId)
         await fulfillment(of: [initial], timeout: 5)
         _ = try await client.connect(to: pair.pairedMac, relay: config)
-        process.terminate()
-        process.waitUntilExit()
+        try await process.stop()
         _ = try await launchRelay(token: token, port: port)
         await fulfillment(of: [restarted], timeout: 10)
         let peer = try await client.connect(to: pair.pairedMac, relay: config)
