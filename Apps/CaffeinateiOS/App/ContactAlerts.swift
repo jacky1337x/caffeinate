@@ -27,12 +27,6 @@ enum PushIssue: LocalizedError {
     }
 }
 
-extension RemoteRoutes {
-    var alertRelay: RelayConfiguration? {
-        relayForAlerts(endpoint: nil)
-    }
-}
-
 /// Only an explicit tap can create a subscription. APNs token rotation can
 /// update a matching subscription, never create one on a replacement route.
 @MainActor @Observable
@@ -80,7 +74,7 @@ final class ContactAlerts {
                 // A priority change must never move APNs consent to a different operator.
                 guard entry.pin == peer.identityPublicKey,
                       let relay = saved.relays.first(where: {
-                          $0.enabled && !$0.configuration.isHosted && entry.binding == Entry.digest($0.configuration)
+                          $0.enabled && entry.binding == Entry.digest($0.configuration)
                       })?.configuration,
                       saved.mode == .automatic || saved.mode == .relay else {
                     try routes.storage.deleteData(for: key(peer))

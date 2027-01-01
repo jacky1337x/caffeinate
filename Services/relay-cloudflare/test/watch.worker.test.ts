@@ -1,6 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { evictDurableObject, runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import type { Relay } from "../src/relay";
 import { timeout, type Subscription, type Watch } from "../src/watch";
 
 const id = "ab".repeat(16);
@@ -130,4 +132,39 @@ it("drops a previously authorized subscription after a service token rotation", 
   await overdue(stub);
   expect(await read(stub)).toBeUndefined();
   expect(attempt).not.toHaveBeenCalled();
+});
+
+it("keeps cancellation available when a hosted Worker rolls back to relay only", async () => {
+  const watch = "ef".repeat(32);
+  const issue = (command: object, overrides: Partial<Cloudflare.Env> = {}) =>
+    worker.fetch(
+      new Request("https://hosted.example/v1/watch", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + env.CAFFEINATE_RELAY_TOKEN,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ version: 1, watch, ...command }),
+      }),
+      {
+        ...env,
+        ...overrides,
+        RELAYS: env.RELAYS as DurableObjectNamespace<Relay>,
+        WATCHES: env.WATCHES as DurableObjectNamespace<Watch>,
+      },
+    );
+  const disabled = { CONTACT_ALERTS: "disabled" } as const;
+  expect((await issue(subscribe, disabled)).status).toBe(501);
+  expect((await issue(subscribe, { APNS_PRIVATE_KEY: undefined })).status).toBe(501);
+  expect((await issue(subscribe)).status).toBe(200);
+  expect(await (await issue(beat)).json()).toEqual({
+    version: 1,
+    subscription: { id, active: true },
+  });
+  expect((await issue(beat, disabled)).status).toBe(501);
+  expect((await issue({ action: "cancel", id }, disabled)).status).toBe(200);
+  expect(await (await issue({ action: "inspect" })).json()).toEqual({
+    version: 1,
+    subscription: null,
+  });
 });

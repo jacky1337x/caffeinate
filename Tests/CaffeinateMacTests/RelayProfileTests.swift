@@ -99,7 +99,14 @@ struct RelayProfileTests {
         try app.setRelayRouteEnabled(false, routeID: id, for: phone)
         try app.setRelayRouteEnabled(true, routeID: id, for: phone)
         #expect(try profiles.entry(phone)?.heartbeat == nil)
+        try profiles.updateHeartbeat(watch, route: hosted, peer: phone)
+        try app.moveRelay(id, up: true, for: phone)
+        #expect(try profiles.entry(phone)?.heartbeat?.routeID == hosted.id)
         try app.removeRelay(id, for: phone)
+        #expect(try profiles.entry(phone)?.subscription == watch)
+        try app.setRelayRouteEnabled(false, routeID: hosted.id, for: phone)
+        #expect(try profiles.entry(phone)?.heartbeat == nil)
+        #expect(throws: RelayError.self) { try profiles.updateHeartbeat(watch, route: hosted, peer: phone) }
         try app.removeRelay(hosted.id, for: phone)
         #expect(try storage.loadData(for: key) == nil)
     }

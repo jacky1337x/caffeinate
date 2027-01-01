@@ -339,7 +339,7 @@
 "Last sync" = "Last sync";
 "Last sync · %@" = "Last sync · %@";
 "Leave both fields empty to keep the credentials in the Keychain." = "Leave both fields empty to keep the credentials in the Keychain.";
-"Leave the code empty to keep the saved hosted route. Lost contact alerts are unavailable on this relay." = "Leave the code empty to keep the saved hosted route. Lost contact alerts are unavailable on this relay.";
+"Leave the code empty to keep the saved hosted route." = "Leave the code empty to keep the saved hosted route.";
 "Leave these fields blank on the same Wi-Fi network. For another subnet or Tailscale, enter your Mac’s IP address and port." = "Leave these fields blank on the same Wi-Fi network. For another subnet or Tailscale, enter your Mac’s IP address and port.";
 "Lid" = "Lid";
 "Lid closed" = "Lid closed";
@@ -412,7 +412,7 @@
 "Network transport error" = "Network transport error";
 "New Display" = "New Display";
 "New Rule" = "New Rule";
-"New subscriptions use the first enabled self-hosted relay." = "New subscriptions use the first enabled self-hosted relay.";
+"New subscriptions use the first enabled relay. Changing the order keeps existing alerts on the same relay." = "New subscriptions use the first enabled relay. Changing the order keeps existing alerts on the same relay.";
 "No active session found. Start a new session to apply your saved settings." = "No active session found. Start a new session to apply your saved settings.";
 "No address is available for the selected route. Check the connection settings for this Mac." = "No address is available for the selected route. Check the connection settings for this Mac.";
 "No camera available. Use Paste Code to pair." = "No camera available. Use Paste Code to pair.";
@@ -521,7 +521,6 @@
 "Priority" = "Priority";
 "Priority %@" = "Priority %@";
 "Private Network" = "Private Network";
-"Private TestFlight relay. Requires a relay access token from the operator. Lost contact alerts are unavailable." = "Private TestFlight relay. Requires a relay access token from the operator. Lost contact alerts are unavailable.";
 "Processes running as your macOS user can check status, set timers and lock this Mac. File editing stays available when commands are off." = "Processes running as your macOS user can check status, set timers and lock this Mac. File editing stays available when commands are off.";
 "Profile removed. This display stays connected until unmounted." = "Profile removed. This display stays connected until unmounted.";
 "Profiles are saved separately from active connections. Mount a display when you need it." = "Profiles are saved separately from active connections. Mount a display when you need it.";
@@ -708,6 +707,7 @@
 "This display can only be unmounted on your Mac." = "This display can only be unmounted on your Mac.";
 "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard." = "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard.";
 "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac." = "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac.";
+"This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first." = "This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first.";
 "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac." = "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac.";
 "This removes local reports and their history. The original tasks keep running." = "This removes local reports and their history. The original tasks keep running.";
 "This removes logs on this iPhone. Copies you already shared or saved are unaffected." = "This removes logs on this iPhone. Copies you already shared or saved are unaffected.";

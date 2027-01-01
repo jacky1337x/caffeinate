@@ -139,6 +139,66 @@ struct ContactAlertsTests {
         #expect(watch.cancelled == [original.id])
     }
 
+    @Test func hostedAndSelfHostedRoutesNeverInheritEachOthersSubscriptions() async throws {
+        let mac = DeviceIdentity(), phone = trust.localIdentity()
+        let workstation = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData)
+        let mobile = PairedPeer(id: phone.deviceId, name: "Phone", identityPublicKey: phone.publicKeyData)
+        trust.upsertPeer(workstation)
+        let hosted = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
+                                            token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
+        let hostedWatch = Watch()
+        func open() -> ContactAlerts {
+            ContactAlerts(trust: trust, routes: routes) { [watch] in $0.isHosted ? hostedWatch : watch }
+        }
+        var draft = RemoteRouteDraft()
+        draft.useRelay = true
+        draft.endpoint = endpoint
+        draft.token = UUID().uuidString
+        draft.secret = RelayConfiguration.generateSecret()
+        let hostedID = draft.addRelay()
+        draft.relays[1].hosted = true
+        draft.relays[1].hostedSetupCode = try hosted.hostedSetupCode(mac: mac, phone: mobile)
+        let saved = try routes.save(draft, for: workstation, phone: phone)
+        let alerts = open()
+        await alerts.start { _ in "first" }
+        await alerts.update(workstation, action: .enable(endpoint: endpoint))
+        let original = try #require(watch.remote)
+
+        // An older installation may already have a self-hosted subscription
+        // even though the hosted route comes first in its saved order.
+        draft = RemoteRouteDraft(saved)
+        draft.moveRelay(hostedID, by: -1)
+        let reordered = try routes.save(draft, for: workstation, phone: phone)
+        let upgraded = open()
+        await upgraded.start { _ in "after-upgrade" }
+        #expect(upgraded.subscriptionEndpoint(workstation) == endpoint)
+        #expect(watch.refreshedTokens == ["after-upgrade"])
+        #expect(hostedWatch.subscribeCalls == 0 && hostedWatch.refreshCalls == 0)
+        await upgraded.update(workstation, action: .disable)
+        #expect(watch.cancelled == [original.id] && hostedWatch.cancelled.isEmpty)
+
+        await upgraded.update(workstation, action: .enable(endpoint: RelayConfiguration.hostedEndpoint))
+        let subscription = try #require(hostedWatch.remote)
+        #expect(upgraded.status(workstation) == .waiting)
+        draft = RemoteRouteDraft(reordered)
+        draft.moveRelay(hostedID, by: 1)
+        let updated = try routes.save(draft, for: workstation, phone: phone)
+        upgraded.routeChanged(workstation, to: updated.relayForAlerts(endpoint: upgraded.subscriptionEndpoint(workstation)))
+        let reopened = open()
+        await reopened.start { _ in "rotated" }
+        #expect(reopened.subscriptionEndpoint(workstation) == RelayConfiguration.hostedEndpoint)
+        #expect(hostedWatch.refreshedTokens == ["rotated"] && watch.refreshCalls == 1)
+        hostedWatch.remote = .init(id: subscription.id, active: true)
+        await reopened.update(workstation, action: .check)
+        #expect(reopened.status(workstation) == .active)
+        draft.relays[1].enabled = false
+        let disabled = try routes.save(draft, for: workstation, phone: phone)
+        reopened.routeChanged(workstation, to: disabled.relayForAlerts(endpoint: reopened.subscriptionEndpoint(workstation)))
+        for _ in 0..<100 where hostedWatch.cancelled.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(hostedWatch.cancelled == [subscription.id] && watch.cancelled == [original.id])
+        #expect(open().status(workstation) == nil && watch.subscribeCalls == 1)
+    }
+
     @Test func pinRevokedDuringPermissionPromptPreventsSubscription() async throws {
         let alerts = try prepare()
         await alerts.start { _ in

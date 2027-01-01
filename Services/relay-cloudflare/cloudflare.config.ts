@@ -4,7 +4,8 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 // The self-hosting CLI never binds a custom domain. An operator using the
 // separate hosted build must explicitly provide a domain they control.
 export default defineConfig(({ mode }) => {
-  const hosted = mode === "hosted";
+  const hosted = mode === "hosted" || mode === "hosted-alerts";
+  const alerts = mode === "alerts" || mode === "hosted-alerts";
   const domain = hosted ? process.env.CAFFEINATE_HOSTED_DOMAIN?.trim() : undefined;
   if (hosted && !domain) throw new Error("Set CAFFEINATE_HOSTED_DOMAIN for a hosted build.");
   const name = hosted ? "caffeinate-hosted" : "caffeinate-relay";
@@ -22,9 +23,9 @@ export default defineConfig(({ mode }) => {
       env: {
         RELAYS: bindings.durableObject({ worker: name, exportName: "Relay" }),
         WATCHES: bindings.durableObject({ worker: name, exportName: "Watch" }),
-        CONTACT_ALERTS: bindings.text(mode === "alerts" ? "enabled" : "disabled"),
+        CONTACT_ALERTS: bindings.text(alerts ? "enabled" : "disabled"),
         CAFFEINATE_RELAY_TOKEN: bindings.secret(),
-        ...(mode === "alerts"
+        ...(alerts
           ? {
               APNS_ENVIRONMENT: bindings.secret(),
               APNS_TOPIC: bindings.secret(),

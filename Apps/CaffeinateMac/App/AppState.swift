@@ -1596,7 +1596,7 @@ extension AppState {
         }
         do {
             guard let entry = try relayProfiles.entry(current),
-                  let route = entry.routes.first(where: { $0.id == routeID && $0.enabled && !$0.configuration.isHosted }),
+                  let route = entry.routes.first(where: { $0.id == routeID && $0.enabled }),
                   entry.heartbeat == nil || entry.heartbeat?.routeID == routeID else { return }
             heartbeats.start(current, route: route, in: entry, restoring: entry.subscription)
         } catch { lastErrorMessage = error.localizedDescription }

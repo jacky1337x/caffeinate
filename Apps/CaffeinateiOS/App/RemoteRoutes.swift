@@ -92,17 +92,21 @@ struct RemoteRoutes: Equatable {
 
     static let standard = RemoteRoutes(mode: .automatic, direct: nil, relays: [])
 
-    // Legacy single-route consumers select one service for alerts. Connections
-    // always use the ordered, independently enabled targets below.
     var relay: RelayConfiguration? {
-        (relays.first { $0.enabled && !$0.configuration.isHosted } ?? relays.first { $0.enabled })?.configuration
+        relays.first { $0.enabled }?.configuration
     }
 
+    var alertRelay: RelayConfiguration? {
+        relayForAlerts(endpoint: nil)
+    }
+
+    // Only a new subscription follows priority. Never fall back to another
+    // operator when an existing subscription's route is no longer enabled.
     func relayForAlerts(endpoint: String?) -> RelayConfiguration? {
         guard mode == .automatic || mode == .relay else { return nil }
+        guard let endpoint else { return relay }
         return relays.first {
-            $0.enabled && !$0.configuration.isHosted &&
-            (endpoint == nil || $0.configuration.endpoint.absoluteString == endpoint)
+            $0.enabled && $0.configuration.endpoint.absoluteString == endpoint
         }?.configuration
     }
 

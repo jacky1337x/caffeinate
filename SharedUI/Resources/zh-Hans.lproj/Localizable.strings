@@ -339,7 +339,7 @@
 "Last sync" = "上次同步";
 "Last sync · %@" = "上次同步 · %@";
 "Leave both fields empty to keep the credentials in the Keychain." = "两个凭据栏均留空即可沿用钥匙串中的凭据。";
-"Leave the code empty to keep the saved hosted route. Lost contact alerts are unavailable on this relay." = "留空可保留已保存的托管线路。此中继暂不支持失联提醒。";
+"Leave the code empty to keep the saved hosted route." = "设置码留空即可保留已保存的托管线路。";
 "Leave these fields blank on the same Wi-Fi network. For another subnet or Tailscale, enter your Mac’s IP address and port." = "同一 Wi-Fi 下通常无需填写；跨子网或使用 Tailscale 时可在此指定 Mac 的 IP 与端口。";
 "Lid" = "上盖";
 "Lid closed" = "合盖";
@@ -412,7 +412,7 @@
 "Network transport error" = "网络传输错误";
 "New Display" = "新建显示器";
 "New Rule" = "新建规则";
-"New subscriptions use the first enabled self-hosted relay." = "新订阅使用列表中第一个已启用的自托管中继。";
+"New subscriptions use the first enabled relay. Changing the order keeps existing alerts on the same relay." = "新订阅使用列表中第一条已启用的中继线路。调整顺序后，已有提醒仍使用原线路。";
 "No active session found. Start a new session to apply your saved settings." = "未找到正在运行的会话。启动服务即可应用已保存的设置。";
 "No address is available for the selected route. Check the connection settings for this Mac." = "所选线路没有可用地址。请检查这台 Mac 的连接设置。";
 "No camera available. Use Paste Code to pair." = "当前设备无可用摄像头（如 iOS 模拟器），请切换到「手动粘贴」输入配对码。";
@@ -521,7 +521,6 @@
 "Priority" = "优先级";
 "Priority %@" = "优先级 %@";
 "Private Network" = "私有网络";
-"Private TestFlight relay. Requires a relay access token from the operator. Lost contact alerts are unavailable." = "TestFlight 专用中继。需要运营方提供的中继访问令牌，暂不支持失联提醒。";
 "Processes running as your macOS user can check status, set timers and lock this Mac. File editing stays available when commands are off." = "当前 macOS 用户运行的程序可以查询状态、设定计时和锁屏。关闭后仍可编辑配置文件。";
 "Profile removed. This display stays connected until unmounted." = "配置已移除，此屏幕会保持连接直至卸载。";
 "Profiles are saved separately from active connections. Mount a display when you need it." = "保存配置后，按需挂载工作屏。卸载会保留配置。";
@@ -708,6 +707,7 @@
 "This display can only be unmounted on your Mac." = "此显示器只能在 Mac 上卸载。";
 "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard." = "这会结束定时、停止防休眠保护并断开设备连接。重新打开 Caffeinate 即可使用完整控制台。";
 "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac." = "这可能是最后一块屏幕，移除后 Mac 可能休眠并断开连接。请在 Mac 上检查。";
+"This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first." = "TestFlight 专用中继需要运营方提供的访问令牌。如需失联提醒，请先在 iPhone 上订阅。";
 "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac." = "设置码无效、已过期或与本机不匹配。请在已配对的 Mac 上重新生成。";
 "This removes local reports and their history. The original tasks keep running." = "这会移除本机任务报告和历史记录。原任务会继续运行。";
 "This removes logs on this iPhone. Copies you already shared or saved are unaffected." = "将清空此 iPhone 上的日志。已分享或保存的副本不受影响。";

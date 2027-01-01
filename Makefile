@@ -27,6 +27,8 @@ test-cloudflare:
 	cd Services/relay-cloudflare && npm ci --no-audit --no-fund && npm run check && npm test && \
 		npm run build && ./node_modules/.bin/cf deploy --prebuilt --mode production --dry-run && \
 		npm run build -- --mode alerts && ./node_modules/.bin/cf deploy --prebuilt --mode alerts --dry-run && \
+		CAFFEINATE_HOSTED_DOMAIN=relay.example npm run build -- --mode hosted-alerts && \
+		CAFFEINATE_HOSTED_DOMAIN=relay.example ./node_modules/.bin/cf deploy --prebuilt --mode hosted-alerts --dry-run && \
 		node scripts/hibernate.mjs
 	sh scripts/test-worker-interop.sh
 

@@ -40,7 +40,7 @@ npm run deploy -- --dry-run --alerts
 
 可使用部署后确认生效的 `workers.dev` 地址，也可绑定自有域名。要绑定自有域名，在目标账号选择已激活的域名区域和未占用的主机名。打开目标 Worker 的 **Settings → Domains & Routes → Add → Custom Domain**，输入主机名并核对 DNS 变更。不要覆盖现有服务。已有 CNAME 的主机名不适用。等证书签发并生效后，再在设备上配置新地址。详见 [Cloudflare 自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。
 
-负责运营独立托管服务时，`hosted` 构建模式要求显式设置 `CAFFEINATE_HOSTED_DOMAIN` 为自己管理的完整主机名。它使用独立的 `caffeinate-hosted` Worker，关闭 `workers.dev` 和失联提醒。上面的自托管部署脚本只支持 `production` 和 `alerts`，不会使用这个域名。
+托管服务运营方使用独立的 `caffeinate-hosted` Worker，关闭 `workers.dev`，并显式设置 `CAFFEINATE_HOSTED_DOMAIN` 为自己管理的完整主机名。`hosted` 仅转发，`hosted-alerts` 另支持失联提醒。上面的自托管部署脚本只支持 `production` 和 `alerts`，不会使用这个域名。
 
 设备端填写 `wss://relay.example.com/v1/relay`，将示例域名换成实际域名。支持提醒时还要允许同一域名的 `POST /v1/watch`。中间代理需保留 WebSocket Upgrade 和 Authorization，避免登录页、重定向和敏感请求记录。更新后核对域名绑定与路由。
 
@@ -84,9 +84,22 @@ npm run build -- --mode alerts
 ./node_modules/.bin/cf deploy --prebuilt --mode alerts --secrets-file "$RELAY_SECRETS_FILE"
 ```
 
+### 更新托管服务的提醒配置
+
+以下命令仅供托管服务运营方使用。先核对现有域名、Worker 和流量分配，准备上表六项，保持现有服务准入令牌不变。提供给 Mac 导入的 JSON 仍然只包含 `CAFFEINATE_RELAY_TOKEN`，不能包含 APNs 密钥。TestFlight 选 `production`，主题为实际签名的 iOS Bundle ID。建议在 [Apple Developer](https://developer.apple.com/help/account/keys/create-a-private-key/) 创建仅授权该主题的生产密钥。
+
+```sh
+export CAFFEINATE_HOSTED_DOMAIN=relay.example.com
+npm run build -- --mode hosted-alerts
+./node_modules/.bin/cf deploy --dry-run --prebuilt --mode hosted-alerts
+./node_modules/.bin/cf deploy --prebuilt --mode hosted-alerts --durable-objects-code-update-mode deferred --secrets-file "$RELAY_SECRETS_FILE"
+```
+
+发布后用独立测试线路验证 `inspect`、订阅、首次心跳、取消和加密转发。实际送达还需在允许通知的 iPhone 上测试。切回 `hosted` 前先取消已有订阅并核对线上密钥，避免无故中断提醒。
+
 ## 启用和停止提醒
 
-1. 在 iPhone 将具备提醒能力的 Worker 排在已启用的自托管中继首位，保存后重新进入该 Mac 的「连接设置」，点「开启失联提醒」并允许系统通知。应用先检查同域名的 `POST /v1/watch` 支持情况。只转发模式下订阅会返回 501。
+1. 在 iPhone 将具备提醒能力的内置或自托管 Worker 排在已启用的中继首位，保存后重新进入该 Mac 的「连接设置」，点「开启失联提醒」并允许系统通知。应用先检查同域名的 `POST /v1/watch` 支持情况。只转发模式下订阅会返回 501。
 2. 已有订阅不会随线路排序自动迁移。换线前先关闭旧线路上的提醒，再在新线路上订阅。在 24 小时内到 Mac 的「控制台」→「网络与中继」中，为这台 iPhone 打开「发送心跳以启用失联提醒」。Mac 确认订阅后立即发送首次心跳，此后正常联网时约每 60 秒发送一次。心跳独立于 WebSocket 会话，手机无需一直保持连接。未收到首次心跳的订阅到期后清理，不触发通知。
 3. 最后一次有效心跳后至少 180 秒仍未收到新心跳时，服务先记录本次失联，再尝试发送一次通知。恢复心跳后才允许下一次失联提醒。告警调度和 [APNs 送达](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns)都可能延迟，推送设置 120 秒有效期。本次发送失败不会反复补发。连续 7 天没有心跳，订阅到期。
 

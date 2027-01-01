@@ -42,8 +42,9 @@ struct RelayProfiles {
                 throw RelayError.invalidConfiguration
             }
             if let heartbeat {
-                guard let route = routes.first(where: { $0.id == heartbeat.routeID }),
-                      route.enabled, !route.configuration.isHosted else { throw RelayError.invalidConfiguration }
+                guard routes.contains(where: { $0.id == heartbeat.routeID && $0.enabled }) else {
+                    throw RelayError.invalidConfiguration
+                }
             }
         }
     }
@@ -75,7 +76,7 @@ struct RelayProfiles {
             // Keep the route ID stable on repeated reads until the first edit.
             let route = RelayRoute(id: peer.id, configuration: legacy.configuration)
             var migrated = Entry(peer: peer, routes: [route])
-            if let id = legacy.subscription, !route.configuration.isHosted {
+            if let id = legacy.subscription {
                 migrated.heartbeat = .init(routeID: route.id, id: id)
             }
             entry = migrated
@@ -106,7 +107,6 @@ struct RelayProfiles {
     /// late results for a removed, replaced or disabled route.
     func updateHeartbeat(_ subscription: String?, route: RelayRoute, peer: PairedPeer) throws {
         guard var entry = try entry(peer), entry.routes.contains(route), route.enabled,
-              !route.configuration.isHosted,
               entry.heartbeat == nil || entry.heartbeat?.routeID == route.id else {
             throw RelayError.invalidConfiguration
         }

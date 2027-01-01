@@ -28,9 +28,9 @@ struct ConnectionSettingsView: View {
     private var alertRoute: PhoneRelayDraft? {
         guard draft.usesRelay else { return nil }
         if let subscription = store.contactAlerts.subscriptionEndpoint(peer) {
-            return draft.relays.first { $0.enabled && !$0.hosted && $0.savedEndpoint == subscription }
+            return draft.relays.first { $0.enabled && $0.savedEndpoint == subscription }
         }
-        let first = draft.relays.first { $0.enabled && !$0.hosted }
+        let first = draft.relays.first { $0.enabled }
         return first?.id == savedAlertRoute ? first : nil
     }
 
@@ -125,7 +125,7 @@ struct ConnectionSettingsView: View {
             guard !loaded else { return }
             do {
                 draft = try store.routeDraft(for: peer)
-                if draft.usesRelay { savedAlertRoute = draft.relays.first { $0.enabled && !$0.hosted }?.id }
+                if draft.usesRelay { savedAlertRoute = draft.relays.first { $0.enabled }?.id }
                 if draft.relays.count == 1 { expandedRelay = draft.relays.first?.id }
                 loaded = true
             } catch { errorMessage = error.localizedDescription }
@@ -165,7 +165,7 @@ struct ConnectionSettingsView: View {
             Text(String(localized: "Lost Contact Alerts"))
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "New subscriptions use the first enabled self-hosted relay."))
+                Text(String(localized: "New subscriptions use the first enabled relay. Changing the order keeps existing alerts on the same relay."))
                 Text(String(localized: "The saved relay receives this iPhone’s push token, a subscription ID and heartbeat times. Enable heartbeats separately on your Mac."))
                 Text(String(localized: "After three minutes without a heartbeat, the relay can send this notification."))
                 Text(String(localized: "CAFFEINATE_HEARTBEAT_MISSED", defaultValue: "Can’t reach your Mac right now.")).italic()
@@ -282,7 +282,7 @@ struct ConnectionSettingsView: View {
                 .keyboardType(.asciiCapable)
                 .accessibilityIdentifier("relay.setupCode")
             Text(row.savedEndpoint == row.address
-                 ? String(localized: "Leave the code empty to keep the saved hosted route. Lost contact alerts are unavailable on this relay.")
+                 ? String(localized: "Leave the code empty to keep the saved hosted route.")
                  : String(localized: "Scan or paste the relay code from Network & Relay on your paired Mac. Tap Save to use caff.o.ke."))
                 .font(.footnote).foregroundStyle(.secondary)
         } else {

@@ -121,7 +121,7 @@
 
 ## M5 可选 Cloudflare 中继与失联提醒
 
-本地已完成 [Worker 和部署说明](../Services/relay-cloudflare/README.md)。服务由用户选定，默认不启用。可独立运行 Go 版或无推送密钥的 Worker。带提醒的 Worker 需要 Apple 推送配置。内置的 `caff.o.ke` 仅向内部测试用户提供加密中继，已用两端临时身份验证公网状态查询。未启用托管推送或公开注册。
+本地已完成 [Worker 和部署说明](../Services/relay-cloudflare/README.md)。服务由用户选定，默认不启用。可独立运行 Go 版或无推送密钥的 Worker。带提醒的 Worker 需要 Apple 推送配置。内置的 `caff.o.ke` 供持有令牌的内部测试用户使用。构建 4 起，两端可在内置线路上主动启用失联提醒。服务端通过 `hosted-alerts` 配置 APNs 生产环境，无需重新配对。未开放公开注册。
 
 Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管指南](../Services/README.md)。客户端不打包部署源码。Release 检查会阻止中继源码归档和部署工具进入应用，并检查三个可执行文件的调试符号已分离。[Worker 部署入口](../Services/relay-cloudflare/scripts/deploy.mjs)支持终端交互或 CI，发布前先执行本地预检。[部署流程测试](../Services/relay-cloudflare/test/deploy.test.mjs)使用模拟命令，未发布线上服务。
 
@@ -131,7 +131,7 @@ Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管
 | [对象休眠](../Services/relay-cloudflare/scripts/hibernate.mjs) | 在等待加入、已连接的两个方向分别强制休眠，恢复后沿用原 socket。显式关闭同一实例后两端均断开 |
 | [超时](../Services/relay-cloudflare/test/watch.worker.test.ts)和[推送](../Services/relay-cloudflare/test/apns.test.ts) | 用本机实际闹钟处理逻辑、模拟时刻和推送响应，检查重复触发、心跳恢复后再次失联、服务令牌轮换、无订阅、失效令牌和到期清理 |
 | [Mac 心跳](../Tests/CaffeinateMacTests/HeartbeatMonitorTests.swift)和[iPhone 订阅](../Tests/CaffeinateMacTests/ContactAlertsTests.swift) | 默认关闭、授权被拒、延迟回调、线路切换、离线停止、令牌刷新和重启后仅恢复原订阅 |
-| 构建 | 已完成普通模式和提醒模式的 cf 本地部署预检。运行 `make test-cloudflare` 复验，不发布线上版本 |
+| 构建 | 已完成自托管、内置中继及各自提醒模式的 cf 本地部署预检。运行 `make test-cloudflare` 复验，不发布线上版本 |
 
 **待实测。** 核对推送签名环境与网关，分别在前台、后台及锁屏手机上测试。中断网络超过三分钟，记录每次失联的提醒次数，再恢复网络、确认心跳并再次中断。对照关闭提醒、切换线路、离线撤销和退出 Mac 应用的结果。检查日志和实际账单，核对[用量估算](../Services/relay-cloudflare/README.md#估算用量)。网络失联本身不能证明睡眠或任务失败。
 
@@ -156,7 +156,7 @@ Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管
 | [本地归档](MAC_RELEASE.md) | `make package-mac` 生成临时签名 ZIP 及校验文件，重新解压核对程序、内嵌服务与 CLI。使用 `make test-packaging` 复验离线打包与公证状态处理 |
 | [Release 检查](../scripts/check-release.sh) | `make check-release` 通过。Mac arm64 临时签名和 iPhoneOS arm64 未签名产物已构建。已核对 Bonjour、隐私声明、APNs 权限输入、Mac 签名、内嵌服务与启动描述、caff、Schema 和三种语言资源。临时配置初始化、校验与预览未改用户配置 |
 
-**分发验证。** Mac 1.0.0 (2) 已完成 [Developer ID 签名、Apple 公证和票据装订](MAC_RELEASE.md)，最终归档解压后通过 Gatekeeper 检查。iOS 内部测试分发签名已验证。
+**分发验证。** Mac 1.0.0 (4) 已完成 [Developer ID 签名、Apple 公证和票据装订](MAC_RELEASE.md)，最终归档解压后通过 Gatekeeper 检查。iOS 内部测试构建 4 的分发签名已验证。上传前须检查导出 IPA 中应用的实际签名含有 `aps-environment = production`，仅核对工程设置或描述文件无法发现导出时遗漏的权限。
 
 **仍需实机验收。** 使用实际签名和安装位置，检查私有接口兼容性、登录项批准、系统侧撤销、重新登录、隐藏图标后从访达重开、通知送达、快速切换用户与注销。按 T1–T9 记录虚拟屏、断电和授权恢复。强制终止时无法立即清理，之后退出、停用或重启时检查恢复标记。外部工具同时写入全局设置时无法仅凭读数判定归属。
 

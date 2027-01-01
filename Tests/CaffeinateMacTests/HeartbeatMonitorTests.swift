@@ -42,8 +42,8 @@ struct HeartbeatMonitorTests {
         throw ContactWatchError.unavailable
     }
 
-    private func fixture(_ service: Service) throws -> (RelayConfiguration, HeartbeatMonitor) {
-        let config = try RelayConfiguration(endpoint: "wss://relay.example.org/v1/relay",
+    private func fixture(_ service: Service, hosted: Bool = false) throws -> (RelayConfiguration, HeartbeatMonitor) {
+        let config = try RelayConfiguration(endpoint: hosted ? RelayConfiguration.hostedEndpoint : "wss://relay.example.org/v1/relay",
                                               token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
         try profiles.save(config, peer: phone)
         return (config, HeartbeatMonitor(profiles: profiles, interval: .milliseconds(20)) { _ in service })
@@ -120,11 +120,12 @@ struct HeartbeatMonitorTests {
         #expect(try profiles.entry(phone)?.heartbeat == nil)
     }
 
-    @Test func retriesOfflineAndReestablishesOnlyThePreviouslyAuthorizedSubscription() async throws {
+    @Test(arguments: [false, true])
+    func retriesOfflineAndReestablishesOnlyThePreviouslyAuthorizedSubscription(hosted: Bool) async throws {
         let service = Service()
         service.subscription = .init(id: id, active: false)
         service.unavailable = true
-        let (relay, monitor) = try fixture(service)
+        let (relay, monitor) = try fixture(service, hosted: hosted)
         monitor.start(phone, relay: relay)
         try await wait { monitor.states[phone.id] == .retrying }
         service.unavailable = false
@@ -143,11 +144,11 @@ struct HeartbeatMonitorTests {
         #expect(service.cancelled.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func stoppingHaltsTheTimerEvenWhenRemoteCancellationFails(offline: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func stoppingHaltsTheTimerEvenWhenRemoteCancellationFails(offline: Bool, hosted: Bool) async throws {
         let service = Service()
         service.subscription = .init(id: id, active: false)
-        let (relay, monitor) = try fixture(service)
+        let (relay, monitor) = try fixture(service, hosted: hosted)
         monitor.start(phone, relay: relay)
         try await wait { service.beats.count >= 2 }
         service.unavailable = offline

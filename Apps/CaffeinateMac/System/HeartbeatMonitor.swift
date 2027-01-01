@@ -61,7 +61,7 @@ final class HeartbeatMonitor {
 
     func start(_ peer: PairedPeer, route: RelayRoute, in entry: RelayProfiles.Entry, restoring id: String? = nil) {
         let key = peer.id
-        guard sessions[key] == nil, route.enabled, !route.configuration.isHosted,
+        guard sessions[key] == nil, route.enabled,
               entry.publicKey == peer.identityPublicKey, entry.routes.contains(route),
               entry.heartbeat?.id == id, entry.heartbeat == nil || entry.heartbeat?.routeID == route.id else { return }
         let session = Session(peer, route: route, id: id, service: service(route.configuration))

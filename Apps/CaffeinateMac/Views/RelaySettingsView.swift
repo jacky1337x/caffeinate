@@ -50,7 +50,7 @@ struct RelaySettingsView: View {
                 Text(verbatim: RelayConfiguration.hostedEndpoint)
                     .font(.callout.monospaced()).textSelection(.enabled)
             }
-            Text(String(localized: "Private TestFlight relay. Requires a relay access token from the operator. Lost contact alerts are unavailable."))
+            Text(String(localized: "This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Link(destination: URL(string: "https://github.com/jacky1337x/caffeinate/tree/main/Services")!) {
                 Label(String(localized: "Self-hosting guide on GitHub"), systemImage: "arrow.up.right.square")
@@ -165,8 +165,7 @@ struct RelaySettingsView: View {
                         Spacer(minLength: 0)
                         routeActions(route, peer: peer, saved: saved)
                     }
-                    if route.enabled && appState.relayEnabled &&
-                        RelayConfiguration.endpointKey(for: route.endpoint.absoluteString) != RelayConfiguration.hostedEndpoint {
+                    if route.enabled && appState.relayEnabled {
                         heartbeatControl(peer, routeID: route.id)
                     }
                 }

@@ -237,7 +237,7 @@ flowchart TB
 | `Packages/`、`SharedUI/` | 保持核心包无 AppKit/UIKit。先用内部接口拆出策略、配置、显示、监控和传输。有独立消费者或独立测试需求后再拆包 |
 | `Apps/caff/`、`SharedMac/`、[外部 Skill](../skills/caffeinate-control/SKILL.md) | 复用同一配置解析与本机命令接口。新增工具须明确可操作字段与副作用 |
 | `Config/`、`Protocol/` | 后续容纳发布用 Schema、预设、协议版本和互操作样本。[当前样例](examples/config.jsonc)与[随应用分发的 Schema](examples/config.schema.json)放在文档目录中 |
-| `Services/` | 已提供 [Go 服务](../Services/relay/README.md)和 [Cloudflare 服务](../Services/relay-cloudflare/README.md)。[内部测试用的托管线路](RELAY_PROTOCOL.md#内部测试托管线路)已在 `caff.o.ke` 验证公网转发，未开启失联提醒。自托管模式的 APNs 送达仍待实测 |
+| `Services/` | 已提供 [Go 服务](../Services/relay/README.md)和 [Cloudflare 服务](../Services/relay-cloudflare/README.md)。[内部测试用的托管线路](RELAY_PROTOCOL.md#内部测试托管线路)支持公网转发和双端自愿开启的失联提醒。APNs 真机送达仍待实测 |
 | `Tests/`、`Scripts/` | Mac 无宿主测试覆盖应用逻辑与 caff 子进程。共享包单测与环回测试保留在包内 |
 
 优先在目标硬件上验证资源和状态时序。跨平台模块的拆分不能改变配对信任、断言清理或已有用户配置的含义。交付条件见[路线图](ROADMAP.md)。
