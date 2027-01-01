@@ -1,2 +1,2 @@
 "NSLocalNetworkUsageDescription" = "Caffeinate finds your Mac on the local network and connects securely to check power status and lock the screen.";
-"NSCameraUsageDescription" = "Scan pairing and relay setup codes displayed by Caffeinate on your Mac.";
+"NSCameraUsageDescription" = "Scan the pairing code displayed by Caffeinate on your Mac.";

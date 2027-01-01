@@ -147,7 +147,20 @@ public final class CaffeinateClient: @unchecked Sendable {
     private var isClosed = true
     private var handshakeTimeout: DispatchWorkItem?
 
-    private var pendingRequests: [UUID: CheckedContinuation<(ok: Bool, message: String?, snapshot: MacPowerSnapshot), any Error>] = [:]
+    private enum PendingRequest {
+        case command(isStatus: Bool, CheckedContinuation<(ok: Bool, message: String?, snapshot: MacPowerSnapshot), any Error>)
+        case hostedRelay(CheckedContinuation<RelayConfiguration?, any Error>)
+
+        func fail(_ error: any Error) {
+            switch self {
+            case .command(_, let reply): reply.resume(throwing: error)
+            case .hostedRelay(let reply): reply.resume(throwing: error)
+            }
+        }
+    }
+
+    private var hostedRelayAdvertised = false
+    private var pendingRequests: [UUID: PendingRequest] = [:]
     private var handshakeContinuation: CheckedContinuation<PairedPeer, any Error>?
 
     public init(
@@ -262,39 +275,57 @@ public final class CaffeinateClient: @unchecked Sendable {
     ) async throws -> (ok: Bool, message: String?, snapshot: MacPowerSnapshot) {
         let requestId = UUID()
         return try await withCheckedThrowingContinuation { continuation in
-            queue.async { [weak self] in
-                guard let self else {
-                    continuation.resume(throwing: CaffeinateClientError.connectionClosed)
-                    return
-                }
-                guard !self.isClosed, self.isAuthenticated, let cipher = self.cipher, let conn = self.connection else {
+            queue.async {
+                self.sendRequest(.command(requestId: requestId, command: command), id: requestId,
+                                 reply: .command(isStatus: command == .getStatus, continuation), timeout: timeoutSeconds)
+            }
+        }
+    }
+
+    /// Request only after accepting this connection's getStatus reply. Old
+    /// servers and relay connections never receive the new message type.
+    public func requestHostedRelay() async throws -> RelayConfiguration? {
+        try Task.checkCancellation()
+        let result: RelayConfiguration? = try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                guard let peer = self.connectedPeer, self.isAuthenticated, !self.isClosed else {
                     continuation.resume(throwing: CaffeinateClientError.notConnected)
                     return
                 }
-
-                self.pendingRequests[requestId] = continuation
-
-                let timeoutItem = DispatchWorkItem { [weak self] in
-                    guard let self else { return }
-                    if let pending = self.pendingRequests.removeValue(forKey: requestId) {
-                        pending.resume(throwing: CaffeinateClientError.commandTimedOut)
-                    }
+                guard self.hostedRelayAdvertised, self.connection is TCPLink else {
+                    continuation.resume(returning: nil)
+                    return
                 }
-                self.queue.asyncAfter(deadline: .now() + timeoutSeconds, execute: timeoutItem)
-
-                do {
-                    let wire = WireMessage.command(requestId: requestId, command: command)
-                    let json = try WireFraming.makeJSONEncoder().encode(wire)
-                    let sealed = try cipher.seal(json)
-                    let frame = try WireFraming.encodeFrame(type: .encryptedApp, payload: sealed)
-                    self.send(frame, on: conn)
-                } catch {
-                    timeoutItem.cancel()
-                    if let pending = self.pendingRequests.removeValue(forKey: requestId) {
-                        pending.resume(throwing: error)
-                    }
+                do { try self.verifyPin(peer) }
+                catch {
+                    self.teardown(error: error, notifyState: .failed(error.localizedDescription))
+                    continuation.resume(throwing: error)
+                    return
                 }
+                let id = UUID()
+                self.sendRequest(.hostedRelayRequest(requestId: id), id: id,
+                                 reply: .hostedRelay(continuation), timeout: 8)
             }
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func sendRequest(_ message: WireMessage, id: UUID, reply: PendingRequest, timeout: TimeInterval) {
+        guard !isClosed, isAuthenticated, let cipher, let connection else {
+            reply.fail(CaffeinateClientError.notConnected)
+            return
+        }
+        do {
+            let json = try WireFraming.makeJSONEncoder().encode(message)
+            let frame = try WireFraming.encodeFrame(type: .encryptedApp, payload: cipher.seal(json))
+            pendingRequests[id] = reply
+            queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+                self?.pendingRequests.removeValue(forKey: id)?.fail(CaffeinateClientError.commandTimedOut)
+            }
+            send(frame, on: connection)
+        } catch {
+            reply.fail(error)
         }
     }
 
@@ -464,16 +495,33 @@ public final class CaffeinateClient: @unchecked Sendable {
         switch message {
         case .statusUpdate(let snapshot):
             callbacks.onSnapshotReceived(snapshot)
-        case .commandResult(let requestId, let ok, let msg, let snapshot):
+        case .commandResult(let requestId, let ok, let msg, let snapshot, let version):
             callbacks.onSnapshotReceived(snapshot)
-            if let cont = pendingRequests.removeValue(forKey: requestId) {
-                cont.resume(returning: (ok, msg, snapshot))
+            guard case .command(let isStatus, let reply)? = pendingRequests[requestId] else { return }
+            pendingRequests[requestId] = nil
+            if isStatus {
+                hostedRelayAdvertised = ok && version == 1 && connection is TCPLink && snapshot.deviceId == connectedPeer?.id
             }
+            reply.resume(returning: (ok, msg, snapshot))
+        case .hostedRelayResult(let requestId, let configuration):
+            guard case .hostedRelay(let reply)? = pendingRequests[requestId], let peer = connectedPeer,
+                  connection is TCPLink else { return }
+            do { try verifyPin(peer) }
+            catch {
+                teardown(error: error, notifyState: .failed(error.localizedDescription))
+                return
+            }
+            pendingRequests[requestId] = nil
+            if let configuration, !configuration.isHosted || !configuration.isAutomaticHosted {
+                reply.resume(throwing: RelayError.invalidConfiguration)
+                return
+            }
+            reply.resume(returning: configuration)
         case .pong:
             break
         case .error:
             callbacks.onStateChanged(.failed(String(localized: "The Mac declined the request.", bundle: .module)))
-        case .command:
+        case .command, .hostedRelayRequest:
             break
         }
     }
@@ -482,6 +530,7 @@ public final class CaffeinateClient: @unchecked Sendable {
         let wasClosed = isClosed
         isClosed = true
         isAuthenticated = false
+        hostedRelayAdvertised = false
         handshakeTimeout?.cancel()
         handshakeTimeout = nil
         cipher = nil
@@ -497,9 +546,7 @@ public final class CaffeinateClient: @unchecked Sendable {
         }
         let pending = pendingRequests
         pendingRequests.removeAll()
-        for cont in pending.values {
-            cont.resume(throwing: resumeError)
-        }
+        for request in pending.values { request.fail(resumeError) }
 
         if let notifyState, !wasClosed || error != nil {
             callbacks.onStateChanged(notifyState)

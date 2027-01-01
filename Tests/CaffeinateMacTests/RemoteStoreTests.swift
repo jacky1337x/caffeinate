@@ -32,6 +32,86 @@ struct RemoteStoreTests {
                               endpoint: .hostPort(host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port))))
     }
 
+    @MainActor private final class Enrollment {
+        let relay = RelayConfiguration.automaticHosted()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        var requests = 0
+        var replies = 0
+
+        func request(declineFirst: Bool) async -> RelayConfiguration? {
+            requests += 1
+            let attempt = requests
+            if attempt == 1 { for await _ in gate {} }
+            replies += 1
+            return declineFirst && attempt == 1 ? nil : relay
+        }
+    }
+
+    enum EnrollmentScenario: CaseIterable { case pairing, reconnect, settings, background, unpair }
+
+    @Test(arguments: EnrollmentScenario.allCases)
+    func directSetupIsIndependentOfPairingAndOnlySavesForTheCurrentVisit(_ scenario: EnrollmentScenario) async throws {
+        let rig = PowerRig()
+        defer { rig.app.shutdown() }
+        let sample = rig.app.snapshot
+        let enrollment = Enrollment()
+        defer { enrollment.release.finish() }
+        let server = CaffeinateServer(serverName: "Mac", trustStore: TrustStore(storage: rig.storage),
+            advertiseBonjour: false, snapshotProvider: { sample }, commandHandler: { _, _ in (true, nil, sample) },
+            callbacks: .init(hostedRelay: { _ in await enrollment.request(declineFirst: scenario == .reconnect) }))
+        defer { server.stop() }
+        try server.start(loopbackOnly: true)
+        try await waitFor { server.currentPort != nil }
+        let issued = server.beginPairingSession()
+        let code = PairingPayload(serverId: issued.serverId, serverName: issued.serverName,
+                                  serverIdentityPublicKey: issued.serverIdentityPublicKey,
+                                  pairingSecret: issued.pairingSecret, hostHint: "127.0.0.1",
+                                  portHint: issued.portHint, expiresAt: issued.expiresAt)
+        let trust = TrustStore(storage: InMemorySecureStorage())
+        let routes = RemoteRouteStore(storage: InMemorySecureStorage())
+        let store = RemoteStore(clientName: "Phone", trustStore: trust, routeStorage: routes.storage,
+                                browseBonjour: false, allowRelayConnections: false) { _ in }
+        defer { store.disconnect() }
+        let paired = await store.pair(rawCode: try code.toURIString())
+        try #require(paired && store.currentRoute == .local)
+        let mac = try #require(store.connectedPeer)
+        try await waitFor { enrollment.requests == 1 }
+        #expect(try routes.canRequestHostedRelay(for: mac))
+        // A pending setup must not block the initial status or subsequent reads.
+        await store.refreshStatus()
+        #expect(store.snapshot?.deviceId == mac.id && enrollment.replies == 0)
+        switch scenario {
+        case .settings: try store.saveRoutes(try store.routeDraft(for: mac), for: mac)
+        case .unpair: store.removePeer(mac)
+        case .background: store.handleSceneEnteredBackground()
+        case .pairing, .reconnect: break
+        }
+        enrollment.release.finish()
+        try await waitFor { enrollment.replies == 1 }
+        if scenario == .reconnect {
+            store.disconnect()
+            await store.connect(to: mac)
+        }
+        switch scenario {
+        case .pairing, .reconnect:
+            try await waitFor { (try? routes.load(mac).relay) == enrollment.relay }
+            #expect(enrollment.requests == (scenario == .reconnect ? 2 : 1))
+            #expect(store.currentRoute == .local && store.connectedPeer?.id == mac.id)
+            #expect(store.contactAlerts.status(mac) == nil && store.errorMessage == nil)
+            let report = String(decoding: try store.diagnostics.report(), as: UTF8.self)
+            #expect(!report.contains(enrollment.relay.secret) && !report.contains("caff.o.ke"))
+        case .settings:
+            await store.refreshStatus()
+            #expect(try !routes.canRequestHostedRelay(for: mac))
+            #expect(try routes.load(mac) == .standard)
+            #expect(store.currentRoute == .local && store.connectedPeer?.id == mac.id)
+        case .background, .unpair:
+            #expect(try routes.canRequestHostedRelay(for: mac))
+            #expect(store.connectedPeer == nil)
+            #expect((trust.peer(id: mac.id) == nil) == (scenario == .unpair))
+        }
+    }
+
     @Test func discoveryShowsOnlyNewMacsAndKeepsPairedEndpointsForRouting() {
         let trust = TrustStore(storage: InMemorySecureStorage())
         let peer = PairedPeer(id: UUID(), name: "Studio", identityPublicKey: DeviceIdentity().publicKeyData)
@@ -241,6 +321,56 @@ struct RemoteStoreTests {
         }
     }
 
+    /// Opt-in only. Exercise both application controllers with no prepared
+    /// relay credentials, no Bonjour announcements and no real power actions.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CAFFEINATE_TEST_PUBLIC_ISSUE"] == "1"))
+    func automaticPairingUsesHostedRouteWhenDirectListenerStops() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = ConfigFile(url: folder.appending(path: "config.jsonc"))
+        let rig = PowerRig(bootstrap: false)
+        rig.defaults.set(true, forKey: "caffeinate.lanServerEnabled")
+        let mac = AppState(defaults: rig.defaults, hostName: "Simulated Mac", configFile: file,
+                           storage: rig.storage, loopbackOnly: true, monitor: rig.monitor,
+                           assertions: rig.assertions, keeper: rig.keeper, workDisplays: rig.workDisplays,
+                           performance: rig.performance, sleep: rig.sleep, requestLock: { false })
+        let phoneTrust = TrustStore(storage: InMemorySecureStorage())
+        let routes = RemoteRouteStore(storage: InMemorySecureStorage())
+        let phone = RemoteStore(clientName: "Simulated phone", trustStore: phoneTrust,
+                                routeStorage: routes.storage, browseBonjour: false) { _ in }
+        defer { phone.disconnect(); mac.shutdown() }
+        mac.bootstrap()
+        try await waitFor { mac.listeningPort != nil }
+        mac.generatePairingCode()
+        // Keep even the last-known address on loopback after discovery is lost.
+        let payload = try #require(mac.activePairingPayload)
+        let code = PairingPayload(serverId: payload.serverId, serverName: payload.serverName,
+                                  serverIdentityPublicKey: payload.serverIdentityPublicKey,
+                                  pairingSecret: payload.pairingSecret, hostHint: "127.0.0.1",
+                                  portHint: payload.portHint, expiresAt: payload.expiresAt)
+        let paired = await phone.pair(rawCode: try code.toURIString())
+        try #require(paired && phone.currentRoute == .local)
+        let peer = try #require(phone.connectedPeer)
+        let id = phoneTrust.localIdentity().deviceId
+        try await waitFor { (try? routes.load(peer).relay?.isAutomaticHosted) == true }
+        for _ in 0..<200 where mac.relayStates[id] != .waiting {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try #require(mac.relayStates[id] == .waiting)
+        #expect(mac.heartbeats.states.isEmpty && phone.contactAlerts.status(peer) == nil)
+        mac.setLANServerEnabled(false)
+        for _ in 0..<250 where phone.currentRoute != .relay || phone.connectedPeer == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try #require(phone.currentRelayHost == "caff.o.ke" && phone.connectedPeer?.id == peer.id)
+        await phone.refreshStatus()
+        #expect(phone.snapshot?.deviceId == peer.id && mac.listeningPort == nil)
+        let mobile = try #require(mac.pairedPeers.first)
+        mac.revokePairedPeer(mobile)
+        #expect(mac.relayStates[id] == nil && mac.pairedPeers.isEmpty)
+        #expect(try RelayProfiles(storage: rig.storage).entry(mobile) == nil)
+    }
+
     /// Opt in explicitly. Both device identities are temporary. The first
     /// endpoint is a stopped local listener and receives only synthetic data.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CAFFEINATE_HOSTED_TEST_FILE"] != nil))
@@ -281,12 +411,12 @@ struct RemoteStoreTests {
         }
         for await _ in registered {}
         timeout.cancel()
-        let store = RemoteStore(clientName: "Test Phone", trustStore: phoneTrust, routeStorage: InMemorySecureStorage(),
+        let storage = InMemorySecureStorage()
+        try RemoteRouteStore(storage: storage).seedLegacyRelay(config, for: peer)
+        let store = RemoteStore(clientName: "Test Phone", trustStore: phoneTrust, routeStorage: storage,
                                 browseBonjour: false) { _ in }
         defer { store.disconnect() }
-        var draft = RemoteRouteDraft()
-        draft.useRelay = true
-        draft.hostedSetupCode = try config.hostedSetupCode(mac: mac, phone: client)
+        var draft = try store.routeDraft(for: peer)
         draft.addRelay()
         draft.relays[0].endpoint = "wss://127.0.0.1:\(stopped)/v1/relay"
         draft.relays[0].token = UUID().uuidString

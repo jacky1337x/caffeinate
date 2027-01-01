@@ -103,6 +103,8 @@ final class LANIntegrationTests: XCTestCase {
         onStateChanged: @escaping @Sendable (ClientConnectionState) -> Void = { _ in },
         onRelayStateChanged: @escaping @Sendable (UUID, RelayState) -> Void = { _, _ in },
         onRelayRouteStateChanged: @escaping @Sendable (UUID, UUID, RelayState) -> Void = { _, _, _ in },
+        hostedRelay: @escaping @Sendable (PairedPeer) async -> RelayConfiguration? = { _ in nil },
+        acceptStatus: Bool = true,
         beforeLock: @escaping @Sendable () async -> Void = {},
         beforeLockReply: @escaping @Sendable () async -> Void = {}
     ) async throws -> Loopback {
@@ -120,6 +122,7 @@ final class LANIntegrationTests: XCTestCase {
             advertiseBonjour: false,
             snapshotProvider: { await mockState.snapshot() },
             commandHandler: { cmd, _ in
+                if cmd == .getStatus && !acceptStatus { return (false, nil, await mockState.snapshot()) }
                 if cmd == .lockScreen { await beforeLock() }
                 if Task.isCancelled { return (false, nil, await mockState.snapshot()) }
                 let result = await mockState.handle(cmd)
@@ -134,7 +137,8 @@ final class LANIntegrationTests: XCTestCase {
                     }
                 },
                 onRelayStateChanged: onRelayStateChanged,
-                onRelayRouteStateChanged: onRelayRouteStateChanged
+                onRelayRouteStateChanged: onRelayRouteStateChanged,
+                hostedRelay: hostedRelay
             )
         )
 
@@ -180,6 +184,134 @@ final class LANIntegrationTests: XCTestCase {
         let endpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: try XCTUnwrap(NWEndpoint.Port(rawValue: port)))
         return Loopback(server: server, client: client, serverTrust: serverTrust, clientTrust: clientTrust, mockState: mockState,
                         pairedMac: pairedMac, endpoint: endpoint)
+    }
+
+    func testHostedRelayNegotiationIsCompatibleWithLegacyStatusReplies() async throws {
+        // Freeze the old associated-value layout independently of WireMessage.
+        enum LegacyMessage: Codable {
+            case commandResult(requestId: UUID, ok: Bool, message: String?, snapshot: MacPowerSnapshot)
+        }
+        let snapshot = await MockMacState(deviceId: UUID()).snapshot()
+        let id = UUID()
+        let encoder = WireFraming.makeJSONEncoder()
+        let decoder = WireFraming.makeJSONDecoder()
+        let old = LegacyMessage.commandResult(requestId: id, ok: true, message: nil, snapshot: snapshot)
+        let advertised = WireMessage.commandResult(requestId: id, ok: true, message: nil,
+                                                    snapshot: snapshot, hostedRelayVersion: 1)
+        guard case .commandResult(let oldID, true, nil, let oldSnapshot) =
+            try decoder.decode(LegacyMessage.self, from: encoder.encode(advertised)),
+            case .commandResult(let newID, true, nil, let newSnapshot, nil) =
+            try decoder.decode(WireMessage.self, from: encoder.encode(old)) else {
+            return XCTFail("Legacy and current status replies must interoperate")
+        }
+        XCTAssertEqual(oldID, id)
+        XCTAssertEqual(newID, id)
+        XCTAssertEqual(oldSnapshot.deviceId, snapshot.deviceId)
+        XCTAssertEqual(newSnapshot.deviceId, snapshot.deviceId)
+    }
+
+    func testHostedRelayRequiresAnExplicitRequestAfterDirectStatusOnEachConnection() async throws {
+        let requested = LockedBox<PairedPeer?>(nil)
+        let configuration = RelayConfiguration.automaticHosted()
+        let pair = try await pairLoopback(hostedRelay: { peer in
+            requested.value = peer
+            return configuration
+        })
+        defer { pair.client.disconnect() }
+        for reconnect in [false, true] {
+            if reconnect {
+                pair.client.disconnect()
+                _ = try await pair.client.connect(to: pair.pairedMac, endpoint: pair.endpoint)
+                requested.value = nil
+            }
+            // Neither the initial pushed snapshot nor another successful
+            // command should authorize the new message on this connection.
+            _ = try await pair.client.sendCommand(.setAutoRevertOnBattery(true))
+            let early = try await pair.client.requestHostedRelay()
+            XCTAssertNil(early)
+            let result = try await pair.client.sendCommand(.getStatus)
+            XCTAssertTrue(result.ok)
+            XCTAssertNil(requested.value)
+            let imported = try await pair.client.requestHostedRelay()
+            XCTAssertTrue(imported == configuration)
+            XCTAssertEqual(requested.value?.id, pair.client.identity.deviceId)
+            XCTAssertTrue(requested.value?.identityPublicKey == pair.client.identity.publicKeyData)
+        }
+    }
+
+    func testHostedRelayNotNegotiatedOnFailedStatus() async throws {
+        let pair = try await pairLoopback(hostedRelay: { _ in
+            XCTFail("An unsuccessful status response cannot negotiate enrollment")
+            return nil
+        }, acceptStatus: false)
+        defer { pair.client.disconnect() }
+        let failed = try await pair.client.sendCommand(.getStatus)
+        XCTAssertFalse(failed.ok)
+        let configuration = try await pair.client.requestHostedRelay()
+        XCTAssertNil(configuration)
+    }
+
+    func testHostedRelayConfigurationsStayWithTheRequestingPhone() async throws {
+        let routes = LockedBox<[UUID: RelayConfiguration]>([:])
+        let pair = try await pairLoopback(hostedRelay: { peer in routes.value[peer.id] })
+        let other = CaffeinateClient(clientName: "Test-iPhone", trustStore: TrustStore(storage: InMemorySecureStorage()))
+        defer { pair.client.disconnect(); other.disconnect() }
+        let payload = pair.server.beginPairingSession(ttl: 60)
+        _ = try await other.pair(using: payload, endpoint: pair.endpoint)
+        let first = RelayConfiguration.automaticHosted()
+        let second = RelayConfiguration.automaticHosted()
+        routes.value = [pair.client.identity.deviceId: first, other.identity.deviceId: second]
+        _ = try await pair.client.sendCommand(.getStatus)
+        _ = try await other.sendCommand(.getStatus)
+        async let firstReply = pair.client.requestHostedRelay()
+        async let secondReply = other.requestHostedRelay()
+        let received = try await (firstReply, secondReply)
+        XCTAssertTrue(received.0 == first && received.1 == second)
+    }
+
+    func testHostedRelayDeclinesNilManualAndCustomRoutesWithoutDroppingDirectControl() async throws {
+        let offered = LockedBox<RelayConfiguration?>(nil)
+        let pair = try await pairLoopback(hostedRelay: { _ in offered.value })
+        defer { pair.client.disconnect() }
+        _ = try await pair.client.sendCommand(.getStatus)
+        let unavailable = try await pair.client.requestHostedRelay()
+        XCTAssertNil(unavailable)
+        for endpoint in [RelayConfiguration.hostedEndpoint, "wss://example.test/v1/relay"] {
+            offered.value = try RelayConfiguration(endpoint: endpoint, token: UUID().uuidString,
+                                                   secret: RelayConfiguration.generateSecret())
+            let rejected = try await pair.client.requestHostedRelay()
+            XCTAssertNil(rejected)
+        }
+        let reply = try await pair.client.sendCommand(.getStatus)
+        XCTAssertTrue(reply.ok)
+    }
+
+    func testHostedRelayDiscardsPendingReplyAfterRevocationOnEitherDevice() async throws {
+        for revokeOnMac in [false, true] {
+            let started = expectation(description: "Enrollment requested")
+            let (gate, release) = AsyncStream<Void>.makeStream()
+            defer { release.finish() }
+            let pair = try await pairLoopback(hostedRelay: { _ in
+                started.fulfill()
+                for await _ in gate {}
+                return .automaticHosted()
+            })
+            defer { pair.client.disconnect() }
+            _ = try await pair.client.sendCommand(.getStatus)
+            let pending = Task { try await pair.client.requestHostedRelay() }
+            await fulfillment(of: [started], timeout: 5)
+            if revokeOnMac { pair.server.revokePeer(id: pair.client.identity.deviceId) }
+            else { pair.clientTrust.removePeer(id: pair.pairedMac.id) }
+            release.finish()
+            do {
+                _ = try await pending.value
+                XCTFail("A revoked pairing must not receive a configuration")
+            } catch CaffeinateCryptoError.unauthorizedPeer {
+                XCTAssertFalse(revokeOnMac)
+            } catch CaffeinateClientError.connectionClosed, NWError.posix(.ECONNRESET) {
+                XCTAssertTrue(revokeOnMac)
+            }
+        }
     }
 
     func testLoopbackE2EEPairingCommandsAndReconnect() async throws {
@@ -420,6 +552,61 @@ extension LANIntegrationTests {
         XCTAssertNil(removed)
     }
 
+    /// Use the actual enrollment exchange before disabling TCP, with a local
+    /// Worker in CI or an explicit opt-in against production. No operator token.
+    func testAutomaticHostedRelayAfterOfflinePairing() async throws {
+        let online = ProcessInfo.processInfo.environment["CAFFEINATE_TEST_PUBLIC_ISSUE"] == "1"
+        guard online || ProcessInfo.processInfo.environment["CAFFEINATE_TEST_WATCH"] == "1" else {
+            throw XCTSkip("Run make test-worker-interop to include automatic enrollment")
+        }
+        let created = RelayConfiguration.automaticHosted()
+        let registered = expectation(description: "Automatic route registered")
+        registered.assertForOverFulfill = false
+        let pair = try await pairLoopback(onRelayStateChanged: { _, state in
+            if state == .waiting { registered.fulfill() }
+        }, hostedRelay: { _ in created })
+        _ = try await pair.client.sendCommand(.getStatus)
+        let result = try await pair.client.requestHostedRelay()
+        let received = try XCTUnwrap(result)
+        XCTAssertEqual(received, created)
+        let phone = pair.client.identity.deviceId
+        pair.client.disconnect()
+        pair.server.stopListening()
+        let host: RelayConfiguration, join: RelayConfiguration
+        if online {
+            host = created
+            join = received
+        } else {
+            let (_, port) = try await launchRelay(token: UUID().uuidString)
+            host = try created.onTestRelay(port: port)
+            join = try received.onTestRelay(port: port)
+        }
+        try pair.server.configureRelay(host, for: phone)
+        defer { try? pair.server.configureRelay(nil, for: phone) }
+        await fulfillment(of: [registered], timeout: 20)
+        // Ensure the phone must obtain its own bearer even in this single-process test.
+        let ticket = try await HostedRelayAdmission.shared.bearer(for: host)
+        await HostedRelayAdmission.shared.invalidate(host, bearer: ticket)
+        let client = CaffeinateClient(clientName: "Automatic smoke test", trustStore: pair.clientTrust)
+        defer { client.disconnect() }
+        let connected = try await client.connect(to: pair.pairedMac, relay: join)
+        let status = try await client.sendCommand(.getStatus)
+        XCTAssertTrue(status.ok)
+        XCTAssertEqual(status.snapshot.deviceId, connected.id)
+        XCTAssertEqual(connected.id, pair.pairedMac.id)
+        XCTAssertNil(pair.server.currentPort)
+        let watch = ContactWatch(join)
+        let absent = try await watch.inspect()
+        XCTAssertNil(absent)
+        if !online {
+            let id = String(repeating: "b", count: 32)
+            try await watch.subscribe(id: id, deviceToken: String(repeating: "ab", count: 32))
+            let active = try await ContactWatch(host).beat(id: id)
+            XCTAssertTrue(active)
+            try await watch.cancel(id: id)
+        }
+    }
+
     /// Opt-in online smoke test. Both devices, all telemetry and the route
     /// are ephemeral. A normal test run never contacts the public endpoint.
     func testHostedRelayStatusAfterDirectPairing() async throws {
@@ -468,6 +655,9 @@ extension LANIntegrationTests {
             onRelayRouteStateChanged: { peerID, routeID, state in
                 peerIDs.value.insert(peerID)
                 events.value[routeID, default: []].append(state)
+            }, hostedRelay: { _ in
+                XCTFail("A relay connection must not enroll another route")
+                return nil
             })
         let id = pair.client.identity.deviceId
         pair.client.disconnect()
@@ -513,6 +703,8 @@ extension LANIntegrationTests {
         } catch RelayError.unavailable, CaffeinateClientError.notConnected, CaffeinateClientError.connectionClosed {}
         let status = try await second.sendCommand(.getStatus)
         XCTAssertEqual(status.snapshot.deviceId, pair.pairedMac.id)
+        let throughRelay = try await second.requestHostedRelay()
+        XCTAssertNil(throughRelay)
 
         a.enabled = true
         a.configuration = try RelayConfiguration(loopbackPort: portA, token: tokenB, secret: RelayConfiguration.generateSecret())

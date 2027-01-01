@@ -69,7 +69,8 @@ struct PowerPreferences: Equatable, Sendable {
           },
           "network": {
             "lan": { "enabled": \(lan) },
-            "relay": { "enabled": false }
+            // Paired devices can use the built-in relay when direct connections fail.
+            "relay": { "enabled": \(lan) }
           },
           "rules": [],
           "workDisplays": [],

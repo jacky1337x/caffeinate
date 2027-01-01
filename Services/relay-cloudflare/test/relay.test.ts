@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Relay } from "../src/relay";
+import { Relay, routeHeader } from "../src/relay";
 
 vi.mock("cloudflare:workers", () => ({
   DurableObject: class {
@@ -56,13 +56,15 @@ class Fixture {
   wake() {
     this.relay = new Relay(this.ctx, {});
   }
-  async upgrade() {
+  async upgrade(route?: string) {
     return this.relay.fetch(
-      new Request("https://relay.example/v1/relay", { headers: { Upgrade: "websocket" } }),
+      new Request("https://relay.example/v1/relay", {
+        headers: { Upgrade: "websocket", ...(route ? { [routeHeader]: route } : {}) },
+      }),
     );
   }
-  async open() {
-    expect((await this.upgrade()).status).toBe(101);
+  async open(route?: string) {
+    expect((await this.upgrade(route)).status).toBe(101);
     return this.sockets.at(-1)!;
   }
   async hello(role: "host" | "join", route: string) {
@@ -263,4 +265,31 @@ it("bounds registered and pending sockets independently and reclaims capacity", 
   expect((await f.upgrade()).status).toBe(503);
   await f.relay.webSocketClose(f.sockets.at(-1)!.ws);
   await f.open();
+});
+
+it("keeps a pair's pending socket limit and route restriction through hibernation", async () => {
+  const f = new Fixture();
+  const host = await f.open(a);
+  const wrongHost = await f.open(a);
+  const wrongJoin = await f.open(a);
+  const phone = await f.open(a);
+  f.wake();
+  expect((await f.upgrade(a)).status).toBe(503);
+  for (const [socket, role] of [
+    [wrongHost, "host"],
+    [wrongJoin, "join"],
+  ] as const) {
+    await f.relay.webSocketMessage(socket.ws, JSON.stringify({ version: 1, role, route: b }));
+    expect(socket.control().code).toBe("invalid");
+    expect(socket.readyState).toBe(3);
+  }
+  await f.relay.webSocketMessage(host.ws, hello);
+  expect(host.control().type).toBe("registered");
+  f.wake();
+  await f.relay.webSocketMessage(phone.ws, JSON.stringify({ version: 1, role: "join", route: a }));
+  expect(phone.control()).toEqual(host.control());
+  f.wake();
+  const frame = new ArrayBuffer(33);
+  await f.relay.webSocketMessage(phone.ws, frame);
+  expect(host.messages).toEqual([frame]);
 });

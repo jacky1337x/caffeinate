@@ -1,7 +1,6 @@
 import AppKit
 import CaffeinateCore
 import SwiftUI
-import Vision
 
 /// Offscreen AppKit windows with synthetic telemetry and in-memory trust.
 /// No production control, registration, Keychain or hardware actions.
@@ -36,7 +35,6 @@ struct MacInterfaceProbe {
         if language == "en" {
             try statusIcons(dark: false)
             try statusIcons(dark: true)
-            try verifyRelayCode()
         }
         let file = ConfigFile(url: URL(fileURLWithPath: "profile-\(language)/config.jsonc"))
         _ = try file.createIfNeeded(PowerPreferences.initial(lan: false))
@@ -114,31 +112,6 @@ struct MacInterfaceProbe {
         try await capture(serviceView, "Disconnected-dark-" + language, 510, 540)
     }
 
-    /// Read the rendered code at actual display sizes, with no production credentials or saved images.
-    static func verifyRelayCode() throws {
-        let mac = DeviceIdentity(), phone = DeviceIdentity()
-        let peer = PairedPeer(id: phone.deviceId, name: "iPhone", identityPublicKey: phone.publicKeyData)
-        let host = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData)
-        for length in [32, 64, 128] {
-            let route = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
-                                               token: String(repeating: "X", count: length),
-                                               secret: RelayConfiguration.generateSecret())
-            let code = try route.hostedSetupCode(mac: mac, phone: peer)
-            let renderer = ImageRenderer(content: QRCodeView(payload: code, size: RelayEditor.setupCodeSize))
-            for scale: CGFloat in [1, 2] {
-                renderer.scale = scale
-                guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
-                let request = VNDetectBarcodesRequest()
-                request.symbologies = [.qr]
-                try VNImageRequestHandler(cgImage: image).perform([request])
-                guard let scanned = request.results?.first?.payloadStringValue,
-                      try RelayConfiguration.fromHostedSetupCode(scanned, mac: host, phone: phone) == route
-                else { preconditionFailure("Unreadable relay code at \(scale)×, token length \(length)") }
-            }
-        }
-        print("Relay setup codes verified at 1× and 2×")
-    }
-
     static func relayPreviews(_ state: AppState, phones: [PairedPeer], language: String) async throws {
         precondition(!state.relayEnabled && state.pairedPeers.isEmpty)
         try await capture(DashboardWindowView(appState: state, section: .relay), "Relay-" + language, 1200, 820)
@@ -148,7 +121,7 @@ struct MacInterfaceProbe {
             phones.forEach { state.forgetRelay($0.id) }
             state.pairedPeers = []
         }
-        try await capture(RelayEditor(appState: state, peer: phone), "Hosted-" + language, 510, 410)
+        try await capture(RelayEditor(appState: state, peer: phone), "SelfHosted-" + language, 510, 410)
         // In-memory fixtures only. Leave the global switch off throughout.
         for peer in phones {
             for endpoint in [RelayConfiguration.hostedEndpoint, "wss://relay.example.com/v1/relay"] {

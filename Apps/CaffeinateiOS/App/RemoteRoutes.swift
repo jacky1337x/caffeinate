@@ -26,7 +26,7 @@ enum RemoteRoute: String, Codable, CaseIterable, Identifiable {
 }
 
 enum RemoteRouteError: LocalizedError {
-    case endpoint, privateAddress, credentials, hostedSetup, identity, storage, unavailable
+    case endpoint, privateAddress, credentials, reservedHosted, stale, identity, storage, unavailable
 
     var errorDescription: String? {
         switch self {
@@ -36,8 +36,10 @@ enum RemoteRouteError: LocalizedError {
             String(localized: "Enter a host name or IP address and a port from 1 to 65535.")
         case .credentials:
             String(localized: "Enter both credentials again when changing the relay address.")
-        case .hostedSetup:
-            String(localized: "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac.")
+        case .reservedHosted:
+            String(localized: "Use the built-in relay option for this address.")
+        case .stale:
+            String(localized: "Connection settings changed. Reopen this screen before saving.")
         case .identity:
             String(localized: "The Mac identity has changed. Check the pairing before connecting.")
         case .storage:
@@ -154,58 +156,41 @@ struct PhoneRelayDraft: Identifiable, Equatable {
     var endpoint: String {
         didSet {
             guard oldValue != endpoint else { return }
-            hostedSetupCode = ""
             token = ""
             secret = ""
         }
     }
     var token = ""
     var secret = ""
-    var hostedSetupCode = ""
 
-    init(_ route: RelayRoute? = nil, hosted: Bool = true) {
+    init(_ route: RelayRoute? = nil) {
         id = route?.id ?? UUID()
         enabled = route?.enabled ?? true
         savedEndpoint = route?.configuration.endpoint.absoluteString
-        endpoint = savedEndpoint ?? (hosted ? RelayConfiguration.hostedEndpoint : "")
+        endpoint = savedEndpoint ?? ""
     }
 
     var hosted: Bool {
-        get { RelayConfiguration.endpointKey(for: address) == RelayConfiguration.hostedEndpoint }
-        set {
-            guard newValue != hosted else { return }
-            if newValue {
-                endpoint = RelayConfiguration.hostedEndpoint
-            } else if let savedEndpoint, RelayConfiguration.endpointKey(for: savedEndpoint) != RelayConfiguration.hostedEndpoint {
-                endpoint = savedEndpoint
-            } else {
-                endpoint = ""
-            }
-        }
+        savedEndpoint.flatMap(RelayConfiguration.endpointKey(for:)) == RelayConfiguration.hostedEndpoint
     }
 
     var address: String { endpoint.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var isPlaceholder: Bool {
-        savedEndpoint == nil && (address.isEmpty || hosted) &&
-        hostedSetupCode.isEmpty && token.isEmpty && secret.isEmpty
+        savedEndpoint == nil && address.isEmpty && token.isEmpty && secret.isEmpty
     }
 
     var keepsCredentials: Bool {
-        savedEndpoint == address && hostedSetupCode.isEmpty && token.isEmpty && secret.isEmpty
+        savedEndpoint == address && token.isEmpty && secret.isEmpty
     }
 
-    func resolve(previous: RelayRoute?, mac: PairedPeer?, phone: DeviceIdentity?) throws -> RelayRoute {
+    func resolve(previous: RelayRoute?) throws -> RelayRoute {
         let configuration: RelayConfiguration
         if let previous, previous.id == id, previous.configuration.endpoint.absoluteString == address, keepsCredentials {
             configuration = previous.configuration
-        } else if hosted {
-            // Validate only at Save. A code may expire while editing another row.
-            guard let mac, let phone,
-                  let imported = try? RelayConfiguration.fromHostedSetupCode(
-                    hostedSetupCode.trimmingCharacters(in: .whitespacesAndNewlines), mac: mac, phone: phone
-                  ) else { throw RemoteRouteError.hostedSetup }
-            configuration = imported
+        } else if hosted || RelayConfiguration.endpointKey(for: address) == RelayConfiguration.hostedEndpoint {
+            // Hosted credentials may only arrive through the authenticated Mac.
+            throw RemoteRouteError.reservedHosted
         } else {
             guard !token.isEmpty && !secret.isEmpty else {
                 throw savedEndpoint == nil ? RemoteRouteError.endpoint : RemoteRouteError.credentials
@@ -226,20 +211,21 @@ struct RemoteRouteDraft {
     var useRelay: Bool
     var relays: [PhoneRelayDraft]
     private(set) var customizedRelayOrder: Bool
+    private let originalHostedID: UUID?
     private var removed = Set<UUID>()
 
     var usesRelay: Bool { mode == .relay || (mode == .automatic && useRelay) }
     var hasSavedRelays: Bool { relays.contains { $0.savedEndpoint != nil } }
+    var hasHosted: Bool { relays.contains { $0.hosted } }
 
     // Single-route entry points for existing callers. Removing the last row
     // resets it to a blank opt-in editor rather than leaving an invalid index.
     var endpoint: String { get { relays[0].endpoint } set { relays[0].endpoint = newValue } }
     var token: String { get { relays[0].token } set { relays[0].token = newValue } }
     var secret: String { get { relays[0].secret } set { relays[0].secret = newValue } }
-    var hosted: Bool { get { relays[0].hosted } set { relays[0].hosted = newValue } }
-    var hostedSetupCode: String { get { relays[0].hostedSetupCode } set { relays[0].hostedSetupCode = newValue } }
 
     init(_ routes: RemoteRoutes = .standard) {
+        originalHostedID = routes.relays.first { $0.configuration.isHosted }?.id
         mode = routes.mode
         if let direct = routes.direct {
             useDirect = true
@@ -253,13 +239,14 @@ struct RemoteRouteDraft {
 
     @discardableResult
     mutating func addRelay() -> UUID {
-        let row = PhoneRelayDraft(hosted: false)
+        useRelay = true
+        if relays.count == 1, relays[0].isPlaceholder { return relays[0].id }
+        let row = PhoneRelayDraft()
         if !customizedRelayOrder, let hosted = relays.firstIndex(where: { $0.hosted }) {
             relays.insert(row, at: hosted)
         } else {
             relays.append(row)
         }
-        useRelay = true
         return row.id
     }
 
@@ -281,7 +268,11 @@ struct RemoteRouteDraft {
         }
     }
 
-    func resolve(previous: RemoteRoutes, mac: PairedPeer? = nil, phone: DeviceIdentity? = nil) throws -> RemoteRoutes {
+    func resolve(previous: RemoteRoutes) throws -> RemoteRoutes {
+        // Don't let an editor opened before automatic setup overwrite the new route.
+        guard previous.relays.first(where: { $0.configuration.isHosted })?.id == originalHostedID else {
+            throw RemoteRouteError.stale
+        }
         // Keep stored values for hidden routes. Draft edits to those routes
         // may be incomplete and must not be validated or saved.
         let direct: PrivateAddress?
@@ -295,8 +286,6 @@ struct RemoteRouteDraft {
             return RemoteRoutes(mode: mode, direct: direct, relays: retained,
                                 customizedRelayOrder: !retained.isEmpty && previous.customizedRelayOrder)
         }
-        // Adding a custom route before filling the preset must not implicitly
-        // enroll the hosted service or require a code for that unused preset.
         let filled = relays.filter { !$0.isPlaceholder }
         let rows = filled.isEmpty ? relays : filled
         if mode == .relay && !rows.contains(where: { $0.enabled }) { throw RelayListError.noneEnabled }
@@ -305,7 +294,7 @@ struct RemoteRouteDraft {
         var endpoints = Set<String>()
         let resolved = try rows.map { row in
             guard ids.insert(row.id).inserted else { throw RelayListError.duplicate }
-            let route = try row.resolve(previous: saved[row.id], mac: mac, phone: phone)
+            let route = try row.resolve(previous: saved[row.id])
             guard endpoints.insert(route.configuration.endpointKey).inserted else { throw RelayListError.duplicate }
             return route
         }
@@ -354,17 +343,27 @@ struct RemoteRouteStore {
         }
     }
 
-    func save(_ draft: RemoteRouteDraft, for peer: PairedPeer, phone: DeviceIdentity? = nil) throws -> RemoteRoutes {
-        let routes = try draft.resolve(previous: load(peer), mac: peer, phone: phone)
-        if routes == .standard {
-            try remove(peer)
-        } else {
-            do {
-                let item = Item(identity: peer.identityPublicKey, mode: routes.mode, direct: routes.direct, relay: nil,
-                                relays: routes.relays, customizedRelayOrder: routes.customizedRelayOrder)
-                try storage.saveData(JSONEncoder().encode(item), for: key(peer))
-            } catch { throw RemoteRouteError.storage }
-        }
+    /// Even an explicitly saved empty list is a decision to stay on direct
+    /// connections. Only unpairing removes the record and resets this choice.
+    func canRequestHostedRelay(for peer: PairedPeer) throws -> Bool {
+        try storage.loadData(for: key(peer)) == nil
+    }
+
+    func installHostedRelay(_ relay: RelayConfiguration, for peer: PairedPeer) throws {
+        guard relay.isHosted && relay.isAutomaticHosted else { throw RemoteRouteError.reservedHosted }
+        let item = Item(identity: peer.identityPublicKey, mode: .automatic, direct: nil, relay: nil,
+                        relays: [RelayRoute(configuration: relay)], customizedRelayOrder: false)
+        // A concurrent settings save always wins, even if it removed every route.
+        try storage.insertData(JSONEncoder().encode(item), for: key(peer))
+    }
+
+    func save(_ draft: RemoteRouteDraft?, for peer: PairedPeer) throws -> RemoteRoutes {
+        let routes = try draft?.resolve(previous: load(peer)) ?? .standard
+        do {
+            let item = Item(identity: peer.identityPublicKey, mode: routes.mode, direct: routes.direct, relay: nil,
+                            relays: routes.relays, customizedRelayOrder: routes.customizedRelayOrder)
+            try storage.saveData(JSONEncoder().encode(item), for: key(peer))
+        } catch { throw RemoteRouteError.storage }
         return routes
     }
 

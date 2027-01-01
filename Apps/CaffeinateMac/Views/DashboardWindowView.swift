@@ -481,6 +481,10 @@ struct DashboardWindowView: View {
                     Toggle(String(localized: "Enable encrypted local connections (Bonjour _caffeinate._tcp)"),
                            isOn: Binding(get: { appState.lanServerEnabled }, set: { appState.setLANServerEnabled($0) }))
                         .toggleStyle(MacPreferenceSwitch())
+                    if appState.lanServerEnabled && appState.relayEnabled {
+                        Text(String(localized: "Paired iPhones can use caff.o.ke when direct connections fail. You can turn this off in Network & Relay."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     if !appState.lanServerEnabled {
                         Text(String(localized: "Turn on local connections to pair your iPhone. Both devices must be on the same network."))
                             .foregroundStyle(.secondary)

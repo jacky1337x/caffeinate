@@ -16,6 +16,7 @@
 "A task needs input in the original tool." = "A task needs input in the original tool.";
 "A task report is out of date." = "A task report is out of date.";
 "A task reported a failure" = "A task reported a failure";
+"Add Self-hosted Relay" = "Add Self-hosted Relay";
 "AI Development" = "AI Development";
 "Accept Arrangement" = "Accept Arrangement";
 "Accept task reports from local tools" = "Accept task reports from local tools";
@@ -48,6 +49,7 @@
 "Allow notifications for Caffeinate in System Settings." = "Allow notifications for Caffeinate in System Settings.";
 "Allow notifications for Caffeinate in iPhone Settings, then try again." = "Allow notifications for Caffeinate in iPhone Settings, then try again.";
 "Allow paired iOS devices on the local network to check status, change modes, and lock your Mac." = "Allow paired iOS devices on the local network to check status, change modes, and lock your Mac.";
+"Allow relay connections" = "Allow relay connections";
 "Allowed (0)" = "Allowed (0)";
 "Allowed by macOS" = "Allowed by macOS";
 "Allowed without banners" = "Allowed without banners";
@@ -75,6 +77,7 @@
 "Built-in relay" = "Built-in relay";
 "Busy" = "Busy";
 "CAFFEINATE_HEARTBEAT_MISSED" = "Can’t reach your Mac right now.";
+"Connection settings changed. Reopen this screen before saving." = "Connection settings changed. Reopen this screen before saving.";
 "CPU Usage" = "CPU Usage";
 "Caffeinate has a system sleep change to restore. Restoring it may require administrator approval." = "Caffeinate has a system sleep change to restore. Restoring it may require administrator approval.";
 "Caffeinate is quitting" = "Caffeinate is quitting";
@@ -107,7 +110,6 @@
 "Checking the keep-alive display…" = "Checking the keep-alive display…";
 "Checking whether sleep was restored when Caffeinate last quit." = "Checking whether sleep was restored when Caffeinate last quit.";
 "Choose File…" = "Choose File…";
-"Choose a private JSON file containing only CAFFEINATE_RELAY_TOKEN." = "Choose a private JSON file containing only CAFFEINATE_RELAY_TOKEN.";
 "Choose a rotation of 0, 90, 180 or 270 degrees." = "Choose a rotation of 0, 90, 180 or 270 degrees.";
 "Choose a supported condition or action." = "Choose a supported condition or action.";
 "Choose a supported refresh rate." = "Choose a supported refresh rate.";
@@ -152,7 +154,6 @@
 "Couldn’t change the background service. Check Login Items and the app’s location." = "Couldn’t change the background service. Check Login Items and the app’s location.";
 "Couldn’t confirm removal at the previous relay. Stop heartbeat alerts on your Mac." = "Couldn’t confirm removal at the previous relay. Stop heartbeat alerts on your Mac.";
 "Couldn’t create a QR code" = "Couldn’t create a QR code";
-"Couldn’t import the relay token. Check the file format and permissions." = "Couldn’t import the relay token. Check the file format and permissions.";
 "Couldn’t load relay routes. Check Keychain access and try again." = "Couldn’t load relay routes. Check Keychain access and try again.";
 "Couldn’t pair. Try again." = "Couldn’t pair. Try again.";
 "Couldn’t clear logs on this iPhone. Try again." = "Couldn’t clear logs on this iPhone. Try again.";
@@ -239,7 +240,6 @@
 "Enable heartbeats for this iPhone on your Mac within 24 hours." = "Enable heartbeats for this iPhone on your Mac within 24 hours.";
 "Enable lost contact alerts on this iPhone first." = "Enable lost contact alerts on this iPhone first.";
 "Enable performance monitoring in Settings." = "Enable performance monitoring in Settings.";
-"Enable saved relay routes" = "Enable saved relay routes";
 "Enable task reports in Settings." = "Enable task reports in Settings.";
 "Enabled relays are tried in this order. New self-hosted relays go before the hosted relay until you customize the order." = "Enabled relays are tried in this order. New self-hosted relays go before the hosted relay until you customize the order.";
 "Enabled" = "Enabled";
@@ -310,7 +310,6 @@
 "How to report a task" = "How to report a task";
 "Identity mismatch" = "Identity mismatch";
 "Idle Time" = "Idle Time";
-"Import Token…" = "Import Token…";
 "In Connection Settings on the iPhone, enter the same relay URL, access token and route secret." = "In Connection Settings on the iPhone, enter the same relay URL, access token and route secret.";
 "In System Settings, choose Notifications, then Caffeinate." = "In System Settings, choose Notifications, then Caffeinate.";
 "In the Caffeinate dashboard on your Mac, choose Pair iOS Devices, then Generate Pairing Code. Tap below to scan and connect securely." = "In the Caffeinate dashboard on your Mac, choose Pair iOS Devices, then Generate Pairing Code. Tap below to scan and connect securely.";
@@ -321,7 +320,6 @@
 "Invalid configuration at %@ (line %@, column %@)." = "Invalid configuration at %@ (line %@, column %@).";
 "Invalid pairing code" = "Invalid pairing code";
 "Invalid task report. Run caff --help." = "Invalid task report. Run caff --help.";
-"I’ve imported the setup code on this iPhone." = "I’ve imported the setup code on this iPhone.";
 "I’ve transferred the secret to this phone." = "I’ve transferred the secret to this phone.";
 "Keep Awake" = "Keep Awake";
 "Keep Awake Controls" = "Keep Awake Controls";
@@ -379,7 +377,6 @@
 "Mac woke up" = "Mac woke up";
 "Main" = "Main";
 "Manage Displays" = "Manage Displays";
-"Manual setup code" = "Manual setup code";
 "Match All Conditions" = "Match All Conditions";
 "Matched" = "Matched";
 "Matched Rules" = "Matched Rules";
@@ -471,19 +468,22 @@
 "Overlapping display losses count as one interruption. A disconnect or a monitoring gap alone cannot confirm sleep." = "Overlapping display losses count as one interruption. A disconnect or a monitoring gap alone cannot confirm sleep.";
 "Overridden" = "Overridden";
 "Overview" = "Overview";
+"Pair an iPhone over the local network to set up its relay automatically." = "Pair an iPhone over the local network to set up its relay automatically.";
 "Pair" = "Pair";
 "Pair Mac (E2EE)" = "Pair Mac (E2EE)";
 "Pair Securely" = "Pair Securely";
 "Pair Your Mac" = "Pair Your Mac";
 "Pair a device in the full dashboard to use remote access." = "Pair a device in the full dashboard to use remote access.";
 "Pair an iOS Device" = "Pair an iOS Device";
-"Pair an iPhone over the local network before setting up its relay route." = "Pair an iPhone over the local network before setting up its relay route.";
 "Pair iOS Devices" = "Pair iOS Devices";
 "Paired Devices" = "Paired Devices";
 "Paired Devices and Keys" = "Paired Devices and Keys";
+"Paired iPhones can use caff.o.ke when direct connections fail. You can turn this off in Network & Relay." = "Paired iPhones can use caff.o.ke when direct connections fail. You can turn this off in Network & Relay.";
 "Paired Macs" = "Paired Macs";
 "Paired devices" = "Paired devices";
 "Paired securely with %@" = "Paired securely with %@";
+"Pairing sets up a separate relay for each iPhone. Direct connections take priority. Lost contact alerts are optional." = "Pairing sets up a separate relay for each iPhone. Direct connections take priority. Lost contact alerts are optional.";
+"Pairing sets up caff.o.ke as a fallback when direct connections are unavailable. You can turn it off in Connection Settings." = "Pairing sets up caff.o.ke as a fallback when direct connections are unavailable. You can turn it off in Connection Settings.";
 "Pairing" = "Pairing";
 "Pairing Code (caffeinate://pair?...)" = "Pairing Code (caffeinate://pair?...)";
 "Pairing Method" = "Pairing Method";
@@ -606,9 +606,7 @@
 "Scan Code" = "Scan Code";
 "Scan Mac Pairing Code" = "Scan Mac Pairing Code";
 "Scan Relay Code" = "Scan Relay Code";
-"Scan or paste the relay code from Network & Relay on your paired Mac. Tap Save to use caff.o.ke." = "Scan or paste the relay code from Network & Relay on your paired Mac. Tap Save to use caff.o.ke.";
 "Scan the QR code in the Caffeinate dashboard on your Mac to pair securely." = "Scan the QR code in the Caffeinate dashboard on your Mac to pair securely.";
-"Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes." = "Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes.";
 "Scan with Caffeinate on your iPhone" = "Scan with Caffeinate on your iPhone";
 "Screen Lock" = "Screen Lock";
 "Screen locking" = "Screen locking";
@@ -622,14 +620,12 @@
 "Sending request…" = "Sending request…";
 "Serve MCP tools over standard input and output" = "Serve MCP tools over standard input and output";
 "Set Up Relay…" = "Set Up Relay…";
-"Set up a relay for this iPhone, then enable saved routes." = "Set up a relay for this iPhone, then enable saved routes.";
 "Settings" = "Settings";
 "Settings only" = "Settings only";
 "Share Log" = "Share Log";
 "Share a summary with paired devices" = "Share a summary with paired devices";
 "Shares performance, task counts, display interruptions and alerts. Task names, IDs and progress stay on this Mac." = "Shares performance, task counts, display interruptions and alerts. Task names, IDs and progress stay on this Mac.";
 "Shield & Diagnostics" = "Shield & Diagnostics";
-"Show Setup Code" = "Show Setup Code";
 "Show in Finder" = "Show in Finder";
 "Show menu bar icon" = "Show menu bar icon";
 "Show new route secret" = "Show new route secret";
@@ -675,6 +671,7 @@
 "Task reporting is off" = "Task reporting is off";
 "Task states" = "Task states";
 "Tasks" = "Tasks";
+"The built-in relay is set up automatically. Turn it off here without deleting its settings." = "The built-in relay is set up automatically. Turn it off here without deleting its settings.";
 "The Mac accepted the display request." = "The Mac accepted the display request.";
 "The Mac app closed the connection. The request result is unknown." = "The Mac app closed the connection. The request result is unknown.";
 "The Mac declined the display change. Review the current status." = "The Mac declined the display change. Review the current status.";
@@ -709,7 +706,6 @@
 "This display can only be unmounted on your Mac." = "This display can only be unmounted on your Mac.";
 "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard." = "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard.";
 "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac." = "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac.";
-"This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first." = "This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first.";
 "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac." = "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac.";
 "This removes local reports and their history. The original tasks keep running." = "This removes local reports and their history. The original tasks keep running.";
 "This removes logs on this iPhone. Copies you already shared or saved are unaffected." = "This removes logs on this iPhone. Copies you already shared or saved are unaffected.";
@@ -793,6 +789,7 @@
 "Width" = "Width";
 "Windows on this display may move. The saved profile will stay on your Mac." = "Windows on this display may move. The saved profile will stay on your Mac.";
 "With local commands enabled, processes running as your macOS user can read and update task reports." = "With local commands enabled, processes running as your macOS user can read and update task reports.";
+"With relays enabled, open the updated iPhone app on the same network to finish setup." = "With relays enabled, open the updated iPhone app on the same network to finish setup.";
 "Work" = "Work";
 "Work Displays" = "Work Displays";
 "Work display request" = "Work display request";

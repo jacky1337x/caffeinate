@@ -11,10 +11,10 @@ case "${1-}" in
         watch=0
         ;;
     worker)
-        printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v node)" \
+        printf '#!/bin/sh\nexport CAFFEINATE_TEST_ISSUE=1\nexec "%s" "%s" "$@"\n' "$(command -v node)" \
             "$PWD/Services/relay-cloudflare/scripts/loopback.mjs" > "$tmp/relay"
         chmod +x "$tmp/relay"
-        filter='LANIntegrationTests.test(SelfHostedRelay|ContactWatch)'
+        filter='LANIntegrationTests.test(SelfHostedRelay|ContactWatch|AutomaticHosted)'
         watch=1
         ;;
     *) echo "Usage: $0 go|worker" >&2; exit 2 ;;

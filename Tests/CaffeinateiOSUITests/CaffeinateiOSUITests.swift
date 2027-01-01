@@ -144,52 +144,56 @@ final class CaffeinateiOSUITests: XCTestCase {
         XCTAssertFalse(save.exists)
     }
 
-    func testHostedRelayOptInAfterPairing() async throws {
-        let mac = SimulatedMac()
+    func testAutomaticHostedRelayAfterPairing() async throws {
+        let mac = SimulatedMac(withHostedRelay: true)
         defer { mac.stop() }
         let app = launch()
+        defer { app.terminate() }
         openManualPairing(app)
+        XCTAssertTrue(app.staticTexts["pairing.hostedNotice"].exists)
         fillCode(try await mac.start(), in: app)
         app.buttons["pairing.submit"].tap()
         let settings = app.descendants(matching: .any)["mac.connectionSettings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 15))
         settings.tap()
         XCTAssertTrue(app.navigationBars["Connection Settings"].waitForExistence(timeout: 5))
-        let scan = app.buttons["relay.scan"]
-        XCTAssertFalse(scan.exists)
-        let relay = app.switches["Relay"].firstMatch
-        XCTAssertTrue(relay.waitForExistence(timeout: 4))
-        if !relay.isHittable { app.swipeUp() }
-        // SwiftUI exposes the whole form row as a switch. Its centre can be
-        // empty space between the label and the actual trailing control.
-        relay.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        app.swipeUp()
-        XCTAssertTrue(scan.waitForExistence(timeout: 5))
-        if !scan.isHittable { app.swipeUp() }
-        XCTAssertTrue(app.segmentedControls.buttons["Hosted"].isSelected)
-        XCTAssertTrue(app.descendants(matching: .any)["relay.setupCode"].firstMatch.exists)
+        let hosted = app.buttons["relay.route.0"]
+        if !hosted.exists || !hosted.isHittable { app.swipeUp() }
+        XCTAssertTrue(hosted.waitForExistence(timeout: 5))
+        XCTAssertTrue(hosted.label.contains("Hosted"))
+        XCTAssertTrue(app.staticTexts["relay.hostedInfo"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["relay.scan"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["relay.setupCode"].firstMatch.exists)
+        XCTAssertFalse(app.secureTextFields["relay.token"].exists)
         capture(app, "Hosted-en")
-        app.segmentedControls.buttons["Self-hosted"].tap()
-        XCTAssertFalse(scan.exists)
-        XCTAssertTrue(app.segmentedControls.buttons["Self-hosted"].isSelected)
+
+        let toggle = app.switches["relay.enabled.0"].firstMatch
+        if !toggle.isHittable { app.swipeDown() }
+        XCTAssertEqual(toggle.value as? String, "1")
+        toggle.tap()
+        app.navigationBars.buttons["Save"].tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        if !toggle.exists || !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        let add = app.buttons["relay.add"]
+        if !add.isHittable { app.swipeUp() }
+        add.tap()
         let address = app.textFields.matching(NSPredicate(format: "placeholderValue == %@ OR label == %@",
                                                          "wss://relay.example.com/v1/relay", "Relay URL")).firstMatch
-        XCTAssertTrue(address.waitForExistence(timeout: 4))
+        if !address.exists || !address.isHittable { app.swipeUp() }
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["relay.token"].firstMatch.waitForExistence(timeout: 5))
         capture(app, "SelfHosted-en")
-        app.segmentedControls.buttons["Hosted"].tap()
-        // Never submit usable relay credentials from the UI fixture.
-        app.navigationBars.buttons["Save"].tap()
-        app.swipeDown()
-        let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "This relay code is invalid")).firstMatch
-        XCTAssertTrue(error.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Connection Settings"].exists)
     }
 
     func testTwoWorkstationsAndMultipleRelayEditors() async throws {
-        let first = SimulatedMac(name: "Home Mac")
+        let first = SimulatedMac(name: "Home Mac", withHostedRelay: true)
         let second = SimulatedMac(name: "Office Mac")
         defer { first.stop(); second.stop() }
         let app = launch(discoverPaired: true)
+        defer { app.terminate() }
         for (mac, name) in [(first, "Home Mac"), (second, "Office Mac")] {
             openManualPairing(app)
             fillCode(try await mac.start(), in: app)
@@ -208,14 +212,10 @@ final class CaffeinateiOSUITests: XCTestCase {
         home.tap()
         XCTAssertTrue(app.navigationBars["Home Mac"].waitForExistence(timeout: 15))
         app.descendants(matching: .any)["mac.connectionSettings"].firstMatch.tap()
-        let toggle = app.switches["Relay"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
-        if !toggle.isHittable { app.swipeUp() }
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        app.swipeUp()
+        XCTAssertTrue(app.navigationBars["Connection Settings"].waitForExistence(timeout: 5))
         let add = app.buttons["relay.add"]
+        if !add.exists || !add.isHittable { app.swipeUp() }
         XCTAssertTrue(add.waitForExistence(timeout: 5))
-        if !add.isHittable { app.swipeUp() }
         add.tap()
         let row = app.buttons["relay.route.0"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))

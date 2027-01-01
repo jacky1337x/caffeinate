@@ -17,6 +17,8 @@ public struct CaffeinateServerCallbacks: Sendable {
     public var onConnectedPeersChanged: @Sendable ([PairedPeer]) -> Void
     public var onPeerPaired: @Sendable (PairedPeer) -> Void
     public var onServerError: @Sendable (String) -> Void
+    /// Called only for an explicit request from a pinned peer over direct TCP.
+    public var hostedRelay: @Sendable (PairedPeer) async -> RelayConfiguration?
 
     public init(
         onListeningPortChanged: @escaping @Sendable (UInt16?) -> Void = { _ in },
@@ -24,7 +26,8 @@ public struct CaffeinateServerCallbacks: Sendable {
         onPeerPaired: @escaping @Sendable (PairedPeer) -> Void = { _ in },
         onServerError: @escaping @Sendable (String) -> Void = { _ in },
         onRelayStateChanged: @escaping @Sendable (UUID, RelayState) -> Void = { _, _ in },
-        onRelayRouteStateChanged: @escaping @Sendable (UUID, UUID, RelayState) -> Void = { _, _, _ in }
+        onRelayRouteStateChanged: @escaping @Sendable (UUID, UUID, RelayState) -> Void = { _, _, _ in },
+        hostedRelay: @escaping @Sendable (PairedPeer) async -> RelayConfiguration? = { _ in nil }
     ) {
         self.onListeningPortChanged = onListeningPortChanged
         self.onConnectedPeersChanged = onConnectedPeersChanged
@@ -32,6 +35,7 @@ public struct CaffeinateServerCallbacks: Sendable {
         self.onServerError = onServerError
         self.onRelayStateChanged = onRelayStateChanged
         self.onRelayRouteStateChanged = onRelayRouteStateChanged
+        self.hostedRelay = hostedRelay
     }
 }
 
@@ -402,6 +406,8 @@ public final class CaffeinateServer: @unchecked Sendable {
         let session = ServerClientSession(
             sessionId: sessionId,
             relayPeer: relayPeer,
+            trustStore: trustStore,
+            hostedRelay: callbacks.hostedRelay,
             connection: connection,
             queue: queue,
             handshake: handshake,
@@ -442,6 +448,9 @@ public final class CaffeinateServer: @unchecked Sendable {
 private final class ServerClientSession: @unchecked Sendable {
     let sessionId: UUID
     let relayPeer: PairedPeer?
+    private let trustStore: TrustStore
+    private let hostedRelay: @Sendable (PairedPeer) async -> RelayConfiguration?
+    private var hostedRelayAdvertised = false
     private let connection: any FrameLink
     private let queue: DispatchQueue
     private let handshake: ServerHandshakeMachine
@@ -465,6 +474,8 @@ private final class ServerClientSession: @unchecked Sendable {
     init(
         sessionId: UUID,
         relayPeer: PairedPeer?,
+        trustStore: TrustStore,
+        hostedRelay: @escaping @Sendable (PairedPeer) async -> RelayConfiguration?,
         connection: any FrameLink,
         queue: DispatchQueue,
         handshake: ServerHandshakeMachine,
@@ -475,6 +486,8 @@ private final class ServerClientSession: @unchecked Sendable {
     ) {
         self.sessionId = sessionId
         self.relayPeer = relayPeer
+        self.trustStore = trustStore
+        self.hostedRelay = hostedRelay
         self.connection = connection
         self.queue = queue
         self.handshake = handshake
@@ -633,15 +646,46 @@ private final class ServerClientSession: @unchecked Sendable {
                 guard let self, !Task.isCancelled else { return }
                 let result = await self.commandHandler(command, peer)
                 self.queue.async { [weak self] in
-                    self?.commands[operation] = nil
-                    self?.sendEncrypted(
+                    guard let self, !self.isClosed else { return }
+                    self.commands[operation] = nil
+                    if command == .getStatus {
+                        self.hostedRelayAdvertised = result.ok && self.relayPeer == nil && self.connection is TCPLink
+                            && (try? self.trustStore.prepareIdentity().deviceId) == result.snapshot.deviceId
+                            && self.trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey
+                    }
+                    self.sendEncrypted(
                         .commandResult(
                             requestId: requestId,
                             ok: result.ok,
                             message: result.message,
-                            snapshot: result.snapshot
+                            snapshot: result.snapshot,
+                            hostedRelayVersion: command == .getStatus && self.hostedRelayAdvertised ? 1 : nil
                         )
                     )
+                }
+            }
+        case .hostedRelayRequest(let requestId):
+            guard hostedRelayAdvertised, relayPeer == nil, connection is TCPLink,
+                  trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey else {
+                close()
+                return
+            }
+            let operation = UUID()
+            commands[operation] = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                let relay = self.trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey
+                    ? await self.hostedRelay(peer) : nil
+                self.queue.async { [weak self] in
+                    guard let self, !self.isClosed else { return }
+                    self.commands[operation] = nil
+                    // A revoke, disconnect or replacement may have completed
+                    // while the owner persisted this phone's enrollment.
+                    guard self.trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey else {
+                        self.close()
+                        return
+                    }
+                    let allowed = relay?.isAutomaticHosted == true && relay?.isHosted == true
+                    self.sendEncrypted(.hostedRelayResult(requestId: requestId, configuration: allowed ? relay : nil))
                 }
             }
         default:

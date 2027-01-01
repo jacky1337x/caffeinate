@@ -26,9 +26,9 @@ extension PhoneDiagnostics.Reason {
             }
         case let error as RemoteRouteError:
             switch error {
-            case .endpoint, .privateAddress: .invalidAddress
+            case .endpoint, .privateAddress, .reservedHosted: .invalidAddress
             case .credentials: .authentication
-            case .hostedSetup: .invalidCode
+            case .stale: .stale
             case .identity: .identity
             case .storage: .storage
             case .unavailable: .offline

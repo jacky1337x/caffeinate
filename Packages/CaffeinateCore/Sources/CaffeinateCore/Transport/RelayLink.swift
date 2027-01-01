@@ -130,6 +130,8 @@ final class RelayLink: FrameLink, @unchecked Sendable {
     private let host: Bool
     private let registered: @Sendable () -> Void
     private var isRegistered = false
+    private var admission: Task<Void, Never>?
+    private var issuedBearer: String?
     private var session: URLSession?
     private var socket: URLSessionWebSocketTask?
     private var queue: DispatchQueue?
@@ -152,6 +154,26 @@ final class RelayLink: FrameLink, @unchecked Sendable {
         guard self.queue == nil else { return }
         self.queue = queue
         self.closed = closed
+        guard configuration.isAutomaticHosted else {
+            connect(on: queue, bearer: configuration.token, ready: ready)
+            return
+        }
+        admission = Task { [weak self, configuration] in
+            do {
+                let bearer = try await HostedRelayAdmission.shared.bearer(for: configuration)
+                queue.async { [weak self] in
+                    guard let self, self.closed != nil else { return }
+                    self.issuedBearer = bearer
+                    self.connect(on: queue, bearer: bearer, ready: ready)
+                }
+            } catch {
+                let failure = error as? RelayError ?? .unavailable
+                queue.async { [weak self] in self?.fail(failure) }
+            }
+        }
+    }
+
+    private func connect(on queue: DispatchQueue, bearer: String, ready: @escaping @Sendable () -> Void) {
         let delegate = RelayDelegate { [weak self] failure in
             queue.async { [weak self] in
                 // A final control response can precede EOF. Let the outstanding
@@ -168,7 +190,7 @@ final class RelayLink: FrameLink, @unchecked Sendable {
         let session = URLSession(configuration: options, delegate: delegate, delegateQueue: nil)
         self.session = session
         var request = URLRequest(url: configuration.endpoint)
-        request.setValue("Bearer " + configuration.token, forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
         let task = session.webSocketTask(with: request)
         task.maximumMessageSize = RelayFrameCodec.maximumSize
         self.socket = task
@@ -273,6 +295,9 @@ final class RelayLink: FrameLink, @unchecked Sendable {
 
     func cancel() {
         closed = nil
+        admission?.cancel()
+        admission = nil
+        issuedBearer = nil
         registrationTimeout?.cancel()
         registrationTimeout = nil
         pending.removeAll()
@@ -285,7 +310,16 @@ final class RelayLink: FrameLink, @unchecked Sendable {
 
     private func fail(_ error: RelayError) {
         let handler = closed
-        cancel()
-        handler?(error)
+        let expired = error == .rejected && (socket?.response as? HTTPURLResponse)?.statusCode == 401
+        if expired, let issuedBearer {
+            Task { [configuration] in
+                await HostedRelayAdmission.shared.invalidate(configuration, bearer: issuedBearer)
+            }
+            cancel()
+            handler?(RelayError.unavailable) // renew on normal backoff after a signing-key rotation
+        } else {
+            cancel()
+            handler?(error)
+        }
     }
 }

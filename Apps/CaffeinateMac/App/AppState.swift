@@ -123,6 +123,7 @@ final class AppState {
         static let clamshellStrategy = "caffeinate.clamshellStrategy"
         static let autoRevertOnBattery = "caffeinate.autoRevertOnBattery"
         static let lanServerEnabled = "caffeinate.lanServerEnabled"
+        static let checkedRelayDefault = "caffeinate.checkedRelayDefault"
         static let shareMonitoring = "caffeinate.monitoring.share"
     }
 
@@ -326,6 +327,7 @@ final class AppState {
                 mode: expiresAt == nil ? awakeMode : .off, strategy: clamshellStrategy,
                 display: keepDisplayAwake, battery: autoRevertOnBattery, lan: lanServerEnabled
             ))
+            migrateDefaultRelay(in: configuration)
             if let preferences = configuration.preferences {
                 loadPreferences(preferences)
             } else {
@@ -516,7 +518,10 @@ final class AppState {
         if previousLAN != lanServerEnabled {
             updateListener()
         }
-        if previousRelay != relayEnabled { syncRelays() }
+        if previousRelay != relayEnabled {
+            defaults.set(true, forKey: PrefKeys.checkedRelayDefault)
+            syncRelays()
+        }
         syncLocalControl()
         systemMonitor.refreshNow(force: true)
     }
@@ -868,6 +873,9 @@ final class AppState {
                         else { return }
                         self.relayRoutes[peerID]?[index].state = state
                     }
+                },
+                hostedRelay: { [weak self] peer in
+                    await self?.automaticRelay(for: peer, serverID: id)
                 }
             )
         )
@@ -1454,6 +1462,7 @@ extension AppState {
         guard !stopping else { return }
         let saved = configuration?.save(["network.relay.enabled": String(enabled)]) ?? true
         guard saved || !enabled else { return }
+        defaults.set(true, forKey: PrefKeys.checkedRelayDefault)
         relayEnabled = enabled
         syncRelays()
     }
@@ -1507,24 +1516,41 @@ extension AppState {
         }
     }
 
-    /// Read only the operator's private, relay-only JSON chosen in the file panel.
-    /// Never decode a Cloudflare profile, APNs keys, or the user's application configuration.
-    static func importHostedRelayToken(from url: URL) throws -> String {
-        guard url.isFileURL, url.pathExtension.lowercased() == "json" else { throw RelayError.invalidConfiguration }
-        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { throw RelayError.invalidConfiguration }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? file.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_uid == geteuid(), info.st_mode & 0o077 == 0, (1...4096).contains(info.st_size),
-              let data = try? file.read(upToCount: 4097), data.count == info.st_size,
-              let values = try? JSONDecoder().decode([String: String].self, from: data),
-              values.count == 1, let token = values["CAFFEINATE_RELAY_TOKEN"] else {
-            throw RelayError.invalidConfiguration
+    /// v1.0.1 wrote "false" even before the user had any routes. Only
+    /// migrate the exact generated network block once, and only on a Mac
+    /// with no stored routes for *any* peer. A read error is never absence.
+    private func migrateDefaultRelay(in session: ConfigurationSession) {
+        guard !defaults.bool(forKey: PrefKeys.checkedRelayDefault),
+              !remoteStorageUnavailable, session.problem == nil, let document = session.document else { return }
+        let previous = """
+          "network": {
+            "lan": { "enabled": true },
+            "relay": { "enabled": false }
+          },
+        """
+        let source = String(decoding: document.data, as: UTF8.self)
+        if source.contains("// Caffeinate preferences. Timers and pairing data stay outside this file."),
+           source.contains(previous) {
+            do {
+                if try pairedPeers.allSatisfy({ try relayProfiles.entry($0) == nil }),
+                   !session.save(["network.relay.enabled": "true"]) { return }
+            } catch { return }
         }
-        return try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
-                                      token: token, secret: RelayConfiguration.generateSecret()).token
+        defaults.set(true, forKey: PrefKeys.checkedRelayDefault)
+    }
+
+    private func automaticRelay(for peer: PairedPeer, serverID: UUID) -> RelayConfiguration? {
+        guard self.serverID == serverID, lanServerEnabled, relayEnabled,
+              !Task.isCancelled, configuration?.problem == nil,
+              let current = try? pinnedRelayPeer(peer) else { return nil }
+        do {
+            guard let entry = try relayProfiles.automaticRoute(for: current) else { return nil }
+            try applyRelays(entry, for: current)
+            return entry.routes.first { $0.enabled && $0.configuration.isAutomaticHosted }?.configuration
+        } catch {
+            relayLoadFailures.insert(current.id)
+            return nil
+        }
     }
 
     private func pinnedRelayPeer(_ peer: PairedPeer) throws -> PairedPeer {
@@ -1533,14 +1559,6 @@ extension AppState {
             throw CaffeinateCryptoError.unauthorizedPeer
         }
         return current
-    }
-
-    func hostedRelaySetupCode(_ config: RelayConfiguration, for peer: PairedPeer, now: Date = Date()) throws -> String {
-        let current = try pinnedRelayPeer(peer)
-        guard owner == .application, config.isHosted, trustStore.hasStoredIdentity else {
-            throw RelayError.invalidConfiguration
-        }
-        return try config.hostedSetupCode(mac: trustStore.prepareIdentity(), phone: current, now: now)
     }
 
     // Mutations read the current record, including any asynchronous heartbeat

@@ -88,6 +88,22 @@ struct RelayProfiles {
         return entry
     }
 
+    /// Called only after an authenticated direct request. Commit before sending
+    /// the reply so a lost response is recoverable with exactly the same keys.
+    func automaticRoute(for peer: PairedPeer) throws -> Entry? {
+        if let saved = try entry(peer) {
+            guard saved.routes.contains(where: { $0.configuration.isAutomaticHosted && $0.enabled }) else {
+                return nil // never replace existing self-hosted, legacy or paused routes
+            }
+            return saved
+        }
+        let route = RelayRoute(configuration: .automaticHosted())
+        let created = Entry(peer: peer, routes: [route])
+        try created.validate(peer)
+        try storage.insertData(JSONEncoder().encode(created), for: key(peer.id))
+        return created
+    }
+
     func save(_ entry: Entry, peer: PairedPeer) throws {
         try entry.validate(peer)
         if entry.routes.isEmpty { return try remove(peer.id) }

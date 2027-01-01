@@ -10,7 +10,6 @@ struct ConnectionSettingsView: View {
     @State private var loaded = false
     @State private var savedAlertRoute: UUID?
     @State private var expandedRelay: UUID?
-    @State private var scanningRelay: UUID?
     @State private var removal: Removal?
     @State private var errorMessage: String?
 
@@ -95,14 +94,6 @@ struct ConnectionSettingsView: View {
                     }
                 }
                 .disabled(!loaded || store.contactAlerts.busy(peer))
-            }
-        }
-        .sheet(isPresented: Binding(get: { scanningRelay != nil }, set: { if !$0 { scanningRelay = nil } })) {
-            RelayCodeScannerView(diagnostics: store.diagnostics) { code in
-                defer { scanningRelay = nil }
-                guard draft.usesRelay,
-                      let index = draft.relays.firstIndex(where: { $0.id == scanningRelay && $0.hosted }) else { return }
-                draft.relays[index].hostedSetupCode = code
             }
         }
         .onChange(of: draft.relays) { errorMessage = nil }
@@ -194,28 +185,29 @@ struct ConnectionSettingsView: View {
 
     private var relay: some View {
         Section {
-            if draft.mode == .automatic {
+            if draft.mode == .automatic && draft.hasSavedRelays && !draft.hasHosted {
                 Toggle(RemoteRoute.relay.label, isOn: $draft.useRelay)
             }
             if draft.usesRelay {
                 ForEach($draft.relays) { $route in
-                    let firstSetup = draft.relays.count == 1 && route.savedEndpoint == nil && route.enabled
-                    if !firstSetup, let index = draft.relays.firstIndex(where: { $0.id == route.id }) {
+                    if let index = draft.relays.firstIndex(where: { $0.id == route.id }) {
                         routeHeader($route, index: index)
                     }
-                    if firstSetup || expandedRelay == route.id {
+                    if expandedRelay == route.id {
                         routeFields($route)
                     }
                 }
+            }
+            if draft.usesRelay ? !draft.relays.contains(where: { $0.isPlaceholder }) : !draft.hasSavedRelays {
                 Button {
                     expandedRelay = draft.addRelay()
                 } label: {
-                    Label(String(localized: "Add Relay"), systemImage: "plus")
+                    Label(String(localized: "Add Self-hosted Relay"), systemImage: "plus")
                 }
                 .accessibilityIdentifier("relay.add")
             }
         } header: {
-            if draft.usesRelay { Text(String(localized: "Relay Routes")) }
+            Text(String(localized: "Relay Routes"))
         } footer: {
             if draft.usesRelay {
                 Text(String(localized: "Enabled relays are tried in this order. New self-hosted relays go before the hosted relay until you customize the order."))
@@ -249,42 +241,31 @@ struct ConnectionSettingsView: View {
             Toggle(String(localized: "Enabled"), isOn: binding.enabled)
                 .labelsHidden().fixedSize()
                 .accessibilityIdentifier("relay.enabled.\(index)")
-            Menu {
-                Button(String(localized: "Move Up"), systemImage: "arrow.up") { draft.moveRelay(route.id, by: -1) }
-                    .disabled(index == 0)
-                Button(String(localized: "Move Down"), systemImage: "arrow.down") { draft.moveRelay(route.id, by: 1) }
-                    .disabled(index == draft.relays.count - 1)
-                Button(String(localized: "Remove Route"), systemImage: "trash", role: .destructive) {
-                    removal = .route(route.id)
+            if !route.hosted || draft.relays.count > 1 {
+                Menu {
+                    Button(String(localized: "Move Up"), systemImage: "arrow.up") { draft.moveRelay(route.id, by: -1) }
+                        .disabled(index == 0)
+                    Button(String(localized: "Move Down"), systemImage: "arrow.down") { draft.moveRelay(route.id, by: 1) }
+                        .disabled(index == draft.relays.count - 1)
+                    if !route.hosted {
+                        Button(String(localized: "Remove Route"), systemImage: "trash", role: .destructive) {
+                            removal = .route(route.id)
+                        }
+                    }
+                } label: {
+                    Label(String(localized: "Edit"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                 }
-            } label: {
-                Label(String(localized: "Edit"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                .accessibilityIdentifier("relay.actions.\(index)")
             }
-            .accessibilityIdentifier("relay.actions.\(index)")
         }
     }
 
     @ViewBuilder private func routeFields(_ route: Binding<PhoneRelayDraft>) -> some View {
         let row = route.wrappedValue
-        Picker(String(localized: "Relay Service"), selection: route.hosted) {
-            Text(String(localized: "Hosted")).tag(true)
-            Text(String(localized: "Self-hosted")).tag(false)
-        }
-        .pickerStyle(.segmented)
         if row.hosted {
-            LabeledContent(String(localized: "Relay URL"), value: RelayConfiguration.hostedEndpoint)
-                .font(.subheadline)
-            Button { scanningRelay = row.id } label: {
-                Label(String(localized: "Scan Relay Code"), systemImage: "qrcode.viewfinder")
-            }
-            .accessibilityIdentifier("relay.scan")
-            SecureField(String(localized: "Relay setup code"), text: route.hostedSetupCode)
-                .keyboardType(.asciiCapable)
-                .accessibilityIdentifier("relay.setupCode")
-            Text(row.savedEndpoint == row.address
-                 ? String(localized: "Leave the code empty to keep the saved hosted route.")
-                 : String(localized: "Scan or paste the relay code from Network & Relay on your paired Mac. Tap Save to use caff.o.ke."))
+            Text(String(localized: "The built-in relay is set up automatically. Turn it off here without deleting its settings."))
                 .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("relay.hostedInfo")
         } else {
             TextField(String(localized: "Relay URL"), text: route.endpoint,
                       prompt: Text(verbatim: "wss://relay.example.com/v1/relay"))

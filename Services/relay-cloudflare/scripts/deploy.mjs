@@ -56,7 +56,9 @@ async function ask(label, hidden = false) {
 const local = { ...process.env };
 for (const key of Object.keys(local)) {
   if (
-    /^(CLOUDFLARE_|WRANGLER_|APNS_|CF_API_|RELAY_SECRETS_FILE$|CAFFEINATE_RELAY_TOKEN$)/.test(key)
+    /^(CLOUDFLARE_|WRANGLER_|APNS_|CF_API_|RELAY_SECRETS_FILE$|CAFFEINATE_RELAY_TOKEN$|CAFFEINATE_ISSUER_KEY$)/.test(
+      key,
+    )
   )
     delete local[key];
 }

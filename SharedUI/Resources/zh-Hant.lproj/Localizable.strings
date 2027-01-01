@@ -16,6 +16,7 @@
 "A task needs input in the original tool." = "有作業等你在原工具中處理。";
 "A task report is out of date." = "有作業報告已過期。";
 "A task reported a failure" = "有作業回報失敗";
+"Add Self-hosted Relay" = "加入自架中繼";
 "AI Development" = "AI 開發";
 "Accept Arrangement" = "確認目前排列";
 "Accept task reports from local tools" = "接收本機工具回報的作業";
@@ -48,6 +49,7 @@
 "Allow notifications for Caffeinate in System Settings." = "請在系統設定中允許 Caffeinate 傳送通知。";
 "Allow notifications for Caffeinate in iPhone Settings, then try again." = "請在 iPhone 設定中允許 Caffeinate 傳送通知，然後再試一次。";
 "Allow paired iOS devices on the local network to check status, change modes, and lock your Mac." = "允許區域網路內已配對的 iOS 裝置查看狀態、切換防睡眠模式與鎖定 Mac。";
+"Allow relay connections" = "允許中繼連線";
 "Allowed (0)" = "允許睡眠 (0)";
 "Allowed by macOS" = "macOS 已允許";
 "Allowed without banners" = "已允許，橫幅已關閉";
@@ -75,6 +77,7 @@
 "Built-in relay" = "內建中繼";
 "Busy" = "忙碌";
 "CAFFEINATE_HEARTBEAT_MISSED" = "暫時無法聯絡 Mac。";
+"Connection settings changed. Reopen this screen before saving." = "連線設定已更新。請重新開啟此頁面再儲存。";
 "CPU Usage" = "CPU 使用率";
 "Caffeinate has a system sleep change to restore. Restoring it may require administrator approval." = "Caffeinate 已記錄需要還原的系統睡眠設定。還原時可能需要管理者授權。";
 "Caffeinate is quitting" = "Caffeinate 正在結束";
@@ -107,7 +110,6 @@
 "Checking the keep-alive display…" = "正在確認保活螢幕是否上線…";
 "Checking whether sleep was restored when Caffeinate last quit." = "正在檢查上次結束 App 時是否已還原系統睡眠。";
 "Choose File…" = "選擇檔案⋯";
-"Choose a private JSON file containing only CAFFEINATE_RELAY_TOKEN." = "請選擇僅含 CAFFEINATE_RELAY_TOKEN 的私人 JSON 檔案。";
 "Choose a rotation of 0, 90, 180 or 270 degrees." = "請選擇 0、90、180 或 270 度的旋轉角度。";
 "Choose a supported condition or action." = "請選擇支援的條件或動作。";
 "Choose a supported refresh rate." = "請選擇支援的更新頻率。";
@@ -152,7 +154,6 @@
 "Couldn’t change the background service. Check Login Items and the app’s location." = "無法更改背景服務設定，請檢查登入項目與 App 位置。";
 "Couldn’t confirm removal at the previous relay. Stop heartbeat alerts on your Mac." = "無法確認原中繼是否已取消訂閱。請在 Mac 上關閉心跳提醒。";
 "Couldn’t create a QR code" = "無法產生 QR Code";
-"Couldn’t import the relay token. Check the file format and permissions." = "無法匯入中繼權杖，請檢查檔案格式與權限。";
 "Couldn’t load relay routes. Check Keychain access and try again." = "無法讀取中繼路線，請檢查鑰匙圈存取權限後再試一次。";
 "Couldn’t pair. Try again." = "配對失敗，請再試一次。";
 "Couldn’t clear logs on this iPhone. Try again." = "無法清除這部 iPhone 上的記錄。請再試一次。";
@@ -239,7 +240,6 @@
 "Enable heartbeats for this iPhone on your Mac within 24 hours." = "請在 24 小時內到 Mac 上為這部 iPhone 啟用心跳。";
 "Enable lost contact alerts on this iPhone first." = "請先在這部 iPhone 上開啟失聯提醒。";
 "Enable performance monitoring in Settings." = "請在設定中啟用效能監控。";
-"Enable saved relay routes" = "啟用已儲存的中繼路線";
 "Enable task reports in Settings." = "請在設定中啟用作業回報。";
 "Enabled relays are tried in this order. New self-hosted relays go before the hosted relay until you customize the order." = "依列表順序嘗試已啟用的中繼。自訂順序前，新加入的自架中繼會排在內建中繼之前。";
 "Enabled" = "啟用";
@@ -310,7 +310,6 @@
 "How to report a task" = "如何回報作業";
 "Identity mismatch" = "裝置身分不符";
 "Idle Time" = "閒置時間";
-"Import Token…" = "匯入權杖⋯";
 "In Connection Settings on the iPhone, enter the same relay URL, access token and route secret." = "在 iPhone 的「連線設定」中填入相同的中繼網址、存取權杖和路由金鑰。";
 "In System Settings, choose Notifications, then Caffeinate." = "在「系統設定」中選擇「通知」，再選擇 Caffeinate。";
 "In the Caffeinate dashboard on your Mac, choose Pair iOS Devices, then Generate Pairing Code. Tap below to scan and connect securely." = "在 Mac 的 Caffeinate 控制台選擇「配對 iOS 裝置」，再選擇「產生配對 QR Code」。點選下方按鈕掃描，即可建立加密連線。";
@@ -321,7 +320,6 @@
 "Invalid configuration at %@ (line %@, column %@)." = "設定錯誤位於 %@（第 %@ 行，第 %@ 欄）。";
 "Invalid pairing code" = "配對碼無效";
 "Invalid task report. Run caff --help." = "工作回報參數無效，請執行 caff --help。";
-"I’ve imported the setup code on this iPhone." = "我已在這部 iPhone 上匯入設定碼。";
 "I’ve transferred the secret to this phone." = "我已將金鑰傳給這部手機。";
 "Keep Awake" = "標準防睡眠";
 "Keep Awake Controls" = "防睡眠控制";
@@ -379,7 +377,6 @@
 "Mac woke up" = "Mac 已喚醒";
 "Main" = "主顯示器";
 "Manage Displays" = "管理顯示器";
-"Manual setup code" = "手動設定碼";
 "Match All Conditions" = "符合以下所有條件";
 "Matched" = "符合條件";
 "Matched Rules" = "符合條件的規則";
@@ -471,19 +468,22 @@
 "Overlapping display losses count as one interruption. A disconnect or a monitoring gap alone cannot confirm sleep." = "多部外接螢幕的斷線時段重疊時計為一次中斷。僅憑斷線或取樣中斷無法確認 Mac 已進入睡眠。";
 "Overridden" = "已被覆寫";
 "Overview" = "總覽與控制";
+"Pair an iPhone over the local network to set up its relay automatically." = "透過區域網路配對 iPhone 後，會自動設定中繼。";
 "Pair" = "配對";
 "Pair Mac (E2EE)" = "配對 Mac (E2EE)";
 "Pair Securely" = "開始加密配對";
 "Pair Your Mac" = "配對你的 Mac";
 "Pair a device in the full dashboard to use remote access." = "請先在完整控制台中配對裝置，再使用遠端存取。";
 "Pair an iOS Device" = "配對新的 iOS 裝置";
-"Pair an iPhone over the local network before setting up its relay route." = "請先透過區域網路配對 iPhone，再為它設定中繼路線。";
 "Pair iOS Devices" = "配對 iOS 裝置";
 "Paired Devices" = "已配對裝置";
 "Paired Devices and Keys" = "已配對裝置與金鑰";
+"Paired iPhones can use caff.o.ke when direct connections fail. You can turn this off in Network & Relay." = "無法直連時，已配對的 iPhone 可透過 caff.o.ke 連線。可在「網路與中繼」中關閉。";
 "Paired Macs" = "已配對的 Mac";
 "Paired devices" = "已配對裝置";
 "Paired securely with %@" = "已安全配對 %@";
+"Pairing sets up a separate relay for each iPhone. Direct connections take priority. Lost contact alerts are optional." = "配對後，每部 iPhone 都有獨立的中繼路線。優先直連，失聯提醒可另行開啟。";
+"Pairing sets up caff.o.ke as a fallback when direct connections are unavailable. You can turn it off in Connection Settings." = "配對後，無法直連時會自動嘗試 caff.o.ke。可在「連線設定」中關閉。";
 "Pairing" = "配對";
 "Pairing Code (caffeinate://pair?...)" = "配對碼（caffeinate://pair?...）";
 "Pairing Method" = "配對方式";
@@ -606,9 +606,7 @@
 "Scan Code" = "掃描配對";
 "Scan Mac Pairing Code" = "掃描 Mac 配對碼";
 "Scan Relay Code" = "掃描中繼設定碼";
-"Scan or paste the relay code from Network & Relay on your paired Mac. Tap Save to use caff.o.ke." = "在已配對 Mac 的「網路與中繼」中產生設定碼。掃描或貼上後，點一下「儲存」即可使用 caff.o.ke。";
 "Scan the QR code in the Caffeinate dashboard on your Mac to pair securely." = "掃描 Mac 上 Caffeinate 控制台產生的 QR Code，建立加密配對。";
-"Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes." = "在已配對 iPhone 的「連線設定」中掃描，或貼上手動設定碼。請保密，五分鐘內有效。";
 "Scan with Caffeinate on your iPhone" = "使用 iPhone 上的 Caffeinate 掃描配對";
 "Screen Lock" = "鎖定狀態";
 "Screen locking" = "鎖定螢幕";
@@ -622,14 +620,12 @@
 "Sending request…" = "正在傳送要求…";
 "Serve MCP tools over standard input and output" = "透過標準輸入和輸出提供 MCP 工具";
 "Set Up Relay…" = "設定中繼…";
-"Set up a relay for this iPhone, then enable saved routes." = "先為這部 iPhone 設定中繼，再啟用已儲存的路線。";
 "Settings" = "設定";
 "Settings only" = "僅限設定";
 "Share Log" = "分享記錄";
 "Share a summary with paired devices" = "與已配對裝置分享監控摘要";
 "Shares performance, task counts, display interruptions and alerts. Task names, IDs and progress stay on this Mac." = "分享效能、作業數、外接螢幕中斷及警示。作業名稱、識別碼及進度只保留在本機。";
 "Shield & Diagnostics" = "闔蓋防護與診斷";
-"Show Setup Code" = "顯示設定碼";
 "Show in Finder" = "在 Finder 中顯示";
 "Show menu bar icon" = "顯示選單列圖像";
 "Show new route secret" = "顯示新路由金鑰";
@@ -675,6 +671,7 @@
 "Task reporting is off" = "作業回報已關閉";
 "Task states" = "作業狀態";
 "Tasks" = "作業";
+"The built-in relay is set up automatically. Turn it off here without deleting its settings." = "內建中繼已自動設定。在這裡關閉會保留設定。";
 "The Mac accepted the display request." = "Mac 已接受顯示器操作要求。";
 "The Mac app closed the connection. The request result is unknown." = "Mac App 已中斷連線，要求結果未知。";
 "The Mac declined the display change. Review the current status." = "Mac 拒絕了顯示器變更要求，請檢查目前狀態。";
@@ -709,7 +706,6 @@
 "This display can only be unmounted on your Mac." = "此顯示器只能在 Mac 上卸載。";
 "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard." = "這會結束計時、停止防睡眠保護並中斷裝置連線。重新開啟 Caffeinate 即可使用完整控制台。";
 "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac." = "這可能是最後一部螢幕，移除後 Mac 可能進入睡眠並中斷連線。請在 Mac 上檢查。";
-"This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first." = "TestFlight 專用中繼需要服務提供者的存取權杖。如需失聯提醒，請先在 iPhone 上訂閱。";
 "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac." = "設定碼無效、已過期或與此裝置不符。請在已配對的 Mac 上重新產生。";
 "This removes local reports and their history. The original tasks keep running." = "這會移除本機作業回報與歷史記錄。原作業會繼續執行。";
 "This removes logs on this iPhone. Copies you already shared or saved are unaffected." = "這會清除此 iPhone 上的記錄。已分享或儲存的副本不受影響。";
@@ -793,6 +789,7 @@
 "Width" = "寬度";
 "Windows on this display may move. The saved profile will stay on your Mac." = "此顯示器上的視窗可能會移動。已儲存的設定會保留在 Mac 上。";
 "With local commands enabled, processes running as your macOS user can read and update task reports." = "啟用本機指令後，以目前 macOS 使用者身分執行的程序均可讀取及更新作業回報。";
+"With relays enabled, open the updated iPhone app on the same network to finish setup." = "允許中繼連線後，在同一區域網路內開啟新版 iPhone App，即可自動完成設定。";
 "Work" = "工作螢幕";
 "Work Displays" = "工作虛擬螢幕";
 "Work display request" = "工作螢幕操作";

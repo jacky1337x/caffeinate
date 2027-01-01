@@ -14,7 +14,7 @@ extension RemoteStore {
             let directory = URL.applicationSupportDirectory.appending(path: "UITestDiagnostics", directoryHint: .isDirectory)
             self.init(clientName: "Test iPhone", trustStore: TrustStore(storage: InMemorySecureStorage()),
                       routeStorage: InMemorySecureStorage(), browseBonjour: false,
-                      diagnostics: PhoneDiagnostics(directory: directory)) { _ in }
+                      diagnostics: PhoneDiagnostics(directory: directory), allowRelayConnections: false) { _ in }
             return
         }
         #endif

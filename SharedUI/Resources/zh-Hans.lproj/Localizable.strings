@@ -16,6 +16,7 @@
 "A task needs input in the original tool." = "有任务等你在原工具中处理。";
 "A task report is out of date." = "有任务报告已过期。";
 "A task reported a failure" = "有任务报告失败";
+"Add Self-hosted Relay" = "添加自托管中继";
 "AI Development" = "AI 开发";
 "Accept Arrangement" = "确认当前排列";
 "Accept task reports from local tools" = "接收本机工具上报的任务";
@@ -48,6 +49,7 @@
 "Allow notifications for Caffeinate in System Settings." = "请在系统设置中允许 Caffeinate 发送通知。";
 "Allow notifications for Caffeinate in iPhone Settings, then try again." = "请在 iPhone 设置中允许 Caffeinate 发送通知，然后重试。";
 "Allow paired iOS devices on the local network to check status, change modes, and lock your Mac." = "允许已配对的 iOS 设备在局域网内查看状态、切换防休眠模式与一键锁屏。";
+"Allow relay connections" = "允许中继连接";
 "Allowed (0)" = "默认 (0)";
 "Allowed by macOS" = "macOS 已允许";
 "Allowed without banners" = "已允许，横幅已关闭";
@@ -75,6 +77,7 @@
 "Built-in relay" = "内置中继";
 "Busy" = "忙碌";
 "CAFFEINATE_HEARTBEAT_MISSED" = "暂时无法联系 Mac。";
+"Connection settings changed. Reopen this screen before saving." = "连接设置已更新。请重新打开此页面后再保存。";
 "CPU Usage" = "CPU 占用率";
 "Caffeinate has a system sleep change to restore. Restoring it may require administrator approval." = "Caffeinate 记录了需要恢复的系统休眠设置。恢复时可能需要管理员授权。";
 "Caffeinate is quitting" = "应用正在退出";
@@ -107,7 +110,6 @@
 "Checking the keep-alive display…" = "正在确认保活屏是否在线…";
 "Checking whether sleep was restored when Caffeinate last quit." = "上次退出时系统休眠设置未确认，正在检查恢复状态。";
 "Choose File…" = "选择文件…";
-"Choose a private JSON file containing only CAFFEINATE_RELAY_TOKEN." = "请选择仅含 CAFFEINATE_RELAY_TOKEN 的私密 JSON 文件。";
 "Choose a rotation of 0, 90, 180 or 270 degrees." = "请选择 0、90、180 或 270 度旋转角度。";
 "Choose a supported condition or action." = "请选择支持的条件或操作。";
 "Choose a supported refresh rate." = "请选择支持的刷新率。";
@@ -152,7 +154,6 @@
 "Couldn’t change the background service. Check Login Items and the app’s location." = "无法更改后台服务设置，请检查登录项和应用位置。";
 "Couldn’t confirm removal at the previous relay. Stop heartbeat alerts on your Mac." = "无法确认原中继是否已取消订阅。请在 Mac 上关闭心跳提醒。";
 "Couldn’t create a QR code" = "无法生成二维码";
-"Couldn’t import the relay token. Check the file format and permissions." = "无法导入中继令牌，请检查文件格式和权限。";
 "Couldn’t load relay routes. Check Keychain access and try again." = "无法读取中继线路，请检查钥匙串访问权限后重试。";
 "Couldn’t pair. Try again." = "配对失败，请重试。";
 "Couldn’t clear logs on this iPhone. Try again." = "无法清空这台 iPhone 上的日志。请重试。";
@@ -239,7 +240,6 @@
 "Enable heartbeats for this iPhone on your Mac within 24 hours." = "请在 24 小时内到 Mac 上为这台 iPhone 启用心跳。";
 "Enable lost contact alerts on this iPhone first." = "请先在这台 iPhone 上开启失联提醒。";
 "Enable performance monitoring in Settings." = "请在偏好设置中启用性能监控。";
-"Enable saved relay routes" = "启用已保存的中继线路";
 "Enable task reports in Settings." = "请在偏好设置中启用任务上报。";
 "Enabled relays are tried in this order. New self-hosted relays go before the hosted relay until you customize the order." = "按列表顺序尝试已启用的中继。自定义顺序前，新增的自托管中继默认排在内置中继之前。";
 "Enabled" = "启用";
@@ -310,7 +310,6 @@
 "How to report a task" = "如何上报任务";
 "Identity mismatch" = "设备身份不匹配";
 "Idle Time" = "键鼠空闲";
-"Import Token…" = "导入令牌…";
 "In Connection Settings on the iPhone, enter the same relay URL, access token and route secret." = "在 iPhone 的「连接设置」中填写相同的中继网址、访问令牌和路由密钥。";
 "In System Settings, choose Notifications, then Caffeinate." = "在「系统设置」中选择「通知」，再选择 Caffeinate。";
 "In the Caffeinate dashboard on your Mac, choose Pair iOS Devices, then Generate Pairing Code. Tap below to scan and connect securely." = "在 Mac 上打开 Caffeinate → 控制台 → 配对 iOS 设备 → 生成配对二维码，然后点击下方按钮扫码即可建立端到端加密控制通道。";
@@ -321,7 +320,6 @@
 "Invalid configuration at %@ (line %@, column %@)." = "配置错误位于 %@（第 %@ 行，第 %@ 列）。";
 "Invalid pairing code" = "配对码无效";
 "Invalid task report. Run caff --help." = "任务上报参数无效，请运行 caff --help。";
-"I’ve imported the setup code on this iPhone." = "我已在这台 iPhone 上导入设置码。";
 "I’ve transferred the secret to this phone." = "我已将密钥传给这台手机。";
 "Keep Awake" = "标准防休眠";
 "Keep Awake Controls" = "防休眠控制";
@@ -379,7 +377,6 @@
 "Mac woke up" = "Mac 已唤醒";
 "Main" = "主屏";
 "Manage Displays" = "管理显示器";
-"Manual setup code" = "手动设置码";
 "Match All Conditions" = "同时满足以下条件";
 "Matched" = "已匹配";
 "Matched Rules" = "已匹配规则";
@@ -471,19 +468,22 @@
 "Overlapping display losses count as one interruption. A disconnect or a monitoring gap alone cannot confirm sleep." = "多台外屏的断开时段重叠时计为一次中断。仅凭断屏或采样中断无法确认 Mac 已休眠。";
 "Overridden" = "已被覆盖";
 "Overview" = "总览与控制";
+"Pair an iPhone over the local network to set up its relay automatically." = "通过局域网配对 iPhone 后，中继会自动配置。";
 "Pair" = "去配对";
 "Pair Mac (E2EE)" = "配对 Mac (E2EE)";
 "Pair Securely" = "开始 E2EE 配对";
 "Pair Your Mac" = "配对你的 MacBook";
 "Pair a device in the full dashboard to use remote access." = "请先在完整控制台中配对设备，再使用远程访问。";
 "Pair an iOS Device" = "配对新 iOS 设备";
-"Pair an iPhone over the local network before setting up its relay route." = "请先通过局域网配对 iPhone，再为它设置中继线路。";
 "Pair iOS Devices" = "配对 iOS 设备";
 "Paired Devices" = "已配对设备";
 "Paired Devices and Keys" = "已配对设备与密钥";
+"Paired iPhones can use caff.o.ke when direct connections fail. You can turn this off in Network & Relay." = "直连不可用时，已配对的 iPhone 可通过 caff.o.ke 连接。可在「网络与中继」中关闭。";
 "Paired Macs" = "已配对的 Mac";
 "Paired devices" = "已配对设备";
 "Paired securely with %@" = "已安全配对 %@";
+"Pairing sets up a separate relay for each iPhone. Direct connections take priority. Lost contact alerts are optional." = "配对后，每台 iPhone 都有独立的中继线路。优先直连，失联提醒可另行开启。";
+"Pairing sets up caff.o.ke as a fallback when direct connections are unavailable. You can turn it off in Connection Settings." = "配对后，直连不可用时会自动尝试 caff.o.ke。可在「连接设置」中关闭。";
 "Pairing" = "配对";
 "Pairing Code (caffeinate://pair?...)" = "配对码（caffeinate://pair?...）";
 "Pairing Method" = "配对方式";
@@ -606,9 +606,7 @@
 "Scan Code" = "扫码配对";
 "Scan Mac Pairing Code" = "扫描 Mac 配对二维码";
 "Scan Relay Code" = "扫描中继设置码";
-"Scan or paste the relay code from Network & Relay on your paired Mac. Tap Save to use caff.o.ke." = "在已配对 Mac 的「网络与中继」里生成设置码。扫码或粘贴设置码后，轻点「保存」即可使用 caff.o.ke。";
 "Scan the QR code in the Caffeinate dashboard on your Mac to pair securely." = "将相机对准 Mac 上 Caffeinate 控制台生成的配对二维码，会自动完成 Ed25519 公钥固定与 X25519 加密配对。";
-"Scan this private code in Connection Settings on the paired iPhone or paste the manual code. It expires in five minutes." = "在已配对 iPhone 的「连接设置」里扫码，或粘贴手动设置码。请保密，五分钟内有效。";
 "Scan with Caffeinate on your iPhone" = "用 iPhone 打开 Caffeinate 扫码配对";
 "Screen Lock" = "锁屏状态";
 "Screen locking" = "锁屏功能";
@@ -622,14 +620,12 @@
 "Sending request…" = "正在发送请求…";
 "Serve MCP tools over standard input and output" = "通过标准输入和输出提供 MCP 工具";
 "Set Up Relay…" = "设置中继…";
-"Set up a relay for this iPhone, then enable saved routes." = "先为这台 iPhone 设置中继，再启用已保存的线路。";
 "Settings" = "偏好设置";
 "Settings only" = "仅限配置";
 "Share Log" = "分享日志";
 "Share a summary with paired devices" = "与已配对设备共享监控摘要";
 "Shares performance, task counts, display interruptions and alerts. Task names, IDs and progress stay on this Mac." = "共享性能、任务数、外屏中断和告警。任务名称、标识和进度仅保留在本机。";
 "Shield & Diagnostics" = "合盖护盾与诊断";
-"Show Setup Code" = "显示设置码";
 "Show in Finder" = "在访达中显示";
 "Show menu bar icon" = "显示菜单栏图标";
 "Show new route secret" = "显示新路由密钥";
@@ -675,6 +671,7 @@
 "Task reporting is off" = "任务上报已关闭";
 "Task states" = "任务状态";
 "Tasks" = "任务";
+"The built-in relay is set up automatically. Turn it off here without deleting its settings." = "内置中继已自动配置。在这里关闭会保留设置。";
 "The Mac accepted the display request." = "Mac 已接受显示器操作请求。";
 "The Mac app closed the connection. The request result is unknown." = "Mac 应用已断开连接，请求结果未知。";
 "The Mac declined the display change. Review the current status." = "Mac 拒绝了显示器更改请求，请检查当前状态。";
@@ -709,7 +706,6 @@
 "This display can only be unmounted on your Mac." = "此显示器只能在 Mac 上卸载。";
 "This ends the timer, stops protection and disconnects devices. Reopen Caffeinate to use the full dashboard." = "这会结束定时、停止防休眠保护并断开设备连接。重新打开 Caffeinate 即可使用完整控制台。";
 "This may be the last display. Your Mac could sleep and disconnect. Review on the Mac." = "这可能是最后一块屏幕，移除后 Mac 可能休眠并断开连接。请在 Mac 上检查。";
-"This private TestFlight relay requires an access token from the operator. To use lost contact alerts, subscribe on your iPhone first." = "TestFlight 专用中继需要运营方提供的访问令牌。如需失联提醒，请先在 iPhone 上订阅。";
 "This relay code is invalid, expired, or for a different device. Get a new code from your paired Mac." = "设置码无效、已过期或与本机不匹配。请在已配对的 Mac 上重新生成。";
 "This removes local reports and their history. The original tasks keep running." = "这会移除本机任务报告和历史记录。原任务会继续运行。";
 "This removes logs on this iPhone. Copies you already shared or saved are unaffected." = "将清空此 iPhone 上的日志。已分享或保存的副本不受影响。";
@@ -793,6 +789,7 @@
 "Width" = "宽度";
 "Windows on this display may move. The saved profile will stay on your Mac." = "此显示器上的窗口可能会移动。已保存的配置会保留在 Mac 上。";
 "With local commands enabled, processes running as your macOS user can read and update task reports." = "启用本机命令后，以当前 macOS 用户身份运行的进程均可读取和更新任务报告。";
+"With relays enabled, open the updated iPhone app on the same network to finish setup." = "允许中继连接后，在同一局域网内打开新版 iPhone App，即可自动完成设置。";
 "Work" = "工作屏";
 "Work Displays" = "工作虚拟屏";
 "Work display request" = "工作屏操作";

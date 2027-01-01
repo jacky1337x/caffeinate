@@ -58,8 +58,8 @@ Mac 完整控制台 → 偏好设置 → 配置与命令行可以定位文件、
 - `power.keepAwake` 控制系统空闲断言。`power.keepDisplayAwake` 表示额外阻止显示器空闲息屏。关闭常亮只解除对应请求。关闭防休眠时释放断言和虚拟屏，保留偏好供下次启用。
 - `clamshell.enabled` 与所选策略分开。示例中的 `keep-alive` 代表内置轻量保活屏。只有当前模式、供电和锁屏条件允许时才挂载。设置成功与挂载成功分别报告。
 - `network.lan.enabled` 控制 Bonjour 和 TCP 直连监听，包括私有地址直连和首次配对。固定端口保存在本机 UserDefaults。留空由系统分配，指定端口的范围为 1024–65535。
-- `network.relay.enabled` 是独立的布尔开关，默认 `false`。开启后会并行登记本机已为配对设备保存并逐条启用的[Go 或 Cloudflare 中继线路](RELAY_PROTOCOL.md)。没有已配置的手机时不会发起中继连接。关闭后断开中继并保留设置。两项网络开关均关闭时，本机操作仍可用。
-- 每个配对的中继列表、启用状态、顺序、服务令牌和各条线路的路由密钥由客户端在 Keychain 保存。JSONC 不接受这些字段。`caff config set network.relay.enabled true --dry-run --json` 可预览变更，`plannedSettings.relayEnabled` 只说明开关的目标值。线路是否登记、手机是否已认证应查看 Mac 界面。
+- `network.relay.enabled` 是独立的布尔开关。新安装默认允许中继，首次生成配置时沿用局域网的初始开关。1.0.2 会一次性迁移旧版生成且网络段仍为默认值的配置，仅在所有已配对设备都没有线路时启用。手动关闭会保留。开启后会并行登记本机已为配对设备保存并逐条启用的[Go 或 Cloudflare 中继线路](RELAY_PROTOCOL.md)。没有已配置的手机时不会发起中继连接。关闭后断开中继并保留设置。两项网络开关均关闭时，本机操作仍可用。
+- 每个配对的中继列表、启用状态、顺序、内置线路登记密钥、自托管服务令牌和各条线路的路由密钥由客户端在 Keychain 保存。自动签发的短期令牌仅在内存中缓存。JSONC 不接受这些字段。`caff config set network.relay.enabled true --dry-run --json` 可预览变更，`plannedSettings.relayEnabled` 只说明开关的目标值。线路是否登记、手机是否已认证应查看 Mac 界面。
 - `interfaces.cli` 和 `interfaces.mcp` 分别控制本机运行时命令和 MCP 服务，可独立开关。MCP 的可写字段不包含网络开关。
 - 心跳和失联提醒均默认关闭。只有 iPhone 订阅、Mac 逐台确认后才发送。两端将订阅关联保存在钥匙串，JSONC 和 MCP 不能创建订阅。退出后再次启动时，只有仍启用中继且已确认的线路会尝试恢复对应订阅。运行中关闭中继会终止本机心跳并尝试取消订阅。若离线取消未确认，中继仍可能通知一次。详见[部署与停用](../Services/relay-cloudflare/README.md)。
 

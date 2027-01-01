@@ -111,58 +111,63 @@ struct RelayProfileTests {
         #expect(try storage.loadData(for: key) == nil)
     }
 
-    @Test func hostedSetupRequiresCurrentPinsAndLeavesTheSavedRouteAlone() throws {
+    @Test func automaticRoutesAreIdempotentPrivateAndRespectExistingChoices() throws {
         let storage = InMemorySecureStorage()
-        let trust = TrustStore(storage: storage)
-        let mac = trust.localIdentity()
-        let mobile = DeviceIdentity()
-        let peer = PairedPeer(id: mobile.deviceId, name: "Test", identityPublicKey: mobile.publicKeyData)
-        let changed = PairedPeer(id: peer.id, name: peer.name, identityPublicKey: phone.identityPublicKey)
-        let host = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData)
-        trust.upsertPeer(peer)
-        let rig = PowerRig(configFile: file, storage: storage)
-        defer { stop(rig) }
-        let app = rig.app
-        let previous = try configuration()
-        try app.configureRelay(previous, for: peer)
-        let hosted = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint, token: UUID().uuidString,
-                                            secret: RelayConfiguration.generateSecret())
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let code = try app.hostedRelaySetupCode(hosted, for: peer, now: now)
-        #expect(try RelayConfiguration.fromHostedSetupCode(code, mac: host, phone: mobile, now: now) == hosted)
-        #expect(throws: RelayError.self) { try app.hostedRelaySetupCode(previous, for: peer) }
-        #expect(throws: CaffeinateCryptoError.self) { try app.hostedRelaySetupCode(hosted, for: changed) }
-        #expect(try RelayProfiles(storage: storage).load(peer) == previous)
-        #expect(!app.relayEnabled && !app.lanServerEnabled && app.activePairingURI == nil)
-        try app.configureRelay(hosted, for: peer)
-        #expect(try RelayProfiles(storage: storage).load(peer) == hosted)
-        app.revokePairedPeer(peer)
-        #expect(throws: CaffeinateCryptoError.self) { try app.hostedRelaySetupCode(hosted, for: peer) }
-        #expect(throws: CaffeinateCryptoError.self) { try app.configureRelay(hosted, for: peer) }
+        let profiles = RelayProfiles(storage: storage)
+        let second = PairedPeer(id: UUID(), name: "Another", identityPublicKey: otherIdentity.identityPublicKey)
+        let original = try #require(try profiles.automaticRoute(for: phone)?.routes.first)
+        #expect(original.enabled && original.configuration.isAutomaticHosted)
+        #expect(try profiles.automaticRoute(for: phone)?.routes == [original])
+        #expect(try profiles.automaticRoute(for: second)?.routes.first?.configuration != original.configuration)
+        #expect(throws: CaffeinateCryptoError.self) { try profiles.automaticRoute(for: otherIdentity) }
+        var saved = try #require(try profiles.entry(phone))
+        saved.routes[0].enabled = false
+        try profiles.save(saved, peer: phone)
+        #expect(try profiles.automaticRoute(for: phone) == nil)
+        #expect(try profiles.entry(phone)?.routes == saved.routes)
+        try profiles.remove(phone.id)
+        #expect(try profiles.automaticRoute(for: phone)?.routes.first?.configuration != original.configuration)
+        for endpoint in [RelayConfiguration.hostedEndpoint, "wss://relay.example.com/v1/relay"] {
+            let existing = try configuration(endpoint)
+            try profiles.save(existing, peer: phone)
+            #expect(try profiles.automaticRoute(for: phone) == nil)
+            #expect(try profiles.load(phone) == existing)
+        }
     }
 
-    @Test func hostedImportAcceptsOnlyAPrivateRelayTokenFile() throws {
-        let files = FileManager.default
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? files.removeItem(at: folder) }
-        let url = folder.appending(path: "relay.json")
-        let token = UUID().uuidString
-        func write(_ fields: [String: String], mode: Int = 0o600) throws {
-            try JSONEncoder().encode(fields).write(to: url, options: .atomic)
-            try files.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+    @Test(arguments: [false, true])
+    func migrateDefaultRelayOnlyWithoutSavedRoutes(existing: Bool) throws {
+        let initial = try PowerPreferences.initial()
+        #expect(PowerPreferences(initial).relay)
+        let previous = String(decoding: initial.data, as: UTF8.self)
+            .replacingOccurrences(of: "    // Paired devices can use the built-in relay when direct connections fail.\n", with: "")
+            .replacingOccurrences(of: #""relay": { "enabled": true }"#, with: #""relay": { "enabled": false }"#)
+        _ = try file.createIfNeeded(ConfigDocument(data: Data(previous.utf8)))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rig = PowerRig(bootstrap: false)
+        if existing {
+            let trust = TrustStore(storage: rig.storage)
+            _ = try trust.prepareIdentity()
+            trust.upsertPeer(phone)
+            try RelayProfiles(storage: rig.storage).save(configuration(), peer: phone)
         }
-        try write(["CAFFEINATE_RELAY_TOKEN": token])
-        #expect(try AppState.importHostedRelayToken(from: url) == token)
-        let link = folder.appending(path: "link.json")
-        try files.createSymbolicLink(at: link, withDestinationURL: url)
-        #expect(throws: RelayError.self) { try AppState.importHostedRelayToken(from: link) }
-        try write(["CAFFEINATE_RELAY_TOKEN": token], mode: 0o644)
-        #expect(throws: RelayError.self) { try AppState.importHostedRelayToken(from: url) }
-        for value in [["CLOUDFLARE_API_TOKEN": token], ["CAFFEINATE_RELAY_TOKEN": "invalid"],
-                      ["CAFFEINATE_RELAY_TOKEN": token, "APNS_PRIVATE_KEY": "unused"]] {
-            try write(value)
-            #expect(throws: RelayError.self) { try AppState.importHostedRelayToken(from: url) }
+        func launch() -> AppState {
+            let app = AppState(defaults: rig.defaults, configFile: file, storage: rig.storage,
+                               loopbackOnly: true, monitor: rig.monitor, assertions: rig.assertions,
+                               keeper: rig.keeper, workDisplays: rig.workDisplays, performance: rig.performance,
+                               sleep: rig.sleep, requestLock: { false })
+            app.bootstrap()
+            return app
         }
+        let first = launch()
+        #expect(first.relayEnabled == !existing)
+        #expect(first.relayRoutes.isEmpty == !existing)
+        if !existing { first.setRelayEnabled(false) }
+        first.shutdown()
+        let second = launch()
+        defer { second.shutdown() }
+        #expect(!second.relayEnabled && second.heartbeats.states.isEmpty)
+        #expect(try file.read().values["network.relay.enabled"] == "false")
     }
 
     @Test func profilesRequireMatchingPhoneAndAreDeletedOnRevocation() throws {

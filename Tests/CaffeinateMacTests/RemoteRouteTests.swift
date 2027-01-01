@@ -3,6 +3,19 @@ import Foundation
 import Network
 import Testing
 
+extension RemoteRouteStore {
+    // Existing installations may still carry a manually configured v1 relay.
+    func seedLegacyRelay(_ relay: RelayConfiguration, for peer: PairedPeer) throws {
+        struct Legacy: Encodable {
+            let identity: Data
+            let mode = RemoteRoute.automatic
+            let relay: RelayConfiguration
+        }
+        let item = Legacy(identity: peer.identityPublicKey, relay: relay)
+        try storage.insertData(JSONEncoder().encode(item), for: "caffeinate.routes.v1." + peer.id.uuidString)
+    }
+}
+
 struct RemoteRouteTests {
     private let mac = PairedPeer(id: UUID(), name: "Mac", identityPublicKey: Data(repeating: 1, count: 32),
                                  lastHost: "mac.local", lastPort: 4040)
@@ -121,69 +134,68 @@ struct RemoteRouteTests {
         #expect(try store.load(mac) == .standard)
     }
 
-    @Test func changingRelayProviderClearsUncommittedCredentials() throws {
+    @Test func changingAddressesClearsCredentialsAndCannotCreateHostedRoutes() throws {
         var draft = configured
-        let custom = try draft.resolve(previous: .standard)
-        draft = RemoteRouteDraft(custom)
-        #expect(!draft.hosted)
-        draft.token = "draft-token"
-        draft.secret = RelayConfiguration.generateSecret()
-        draft.hosted = true
-        #expect(draft.endpoint == RelayConfiguration.hostedEndpoint)
+        draft.endpoint = "wss://CAFF.O.KE:443/v1/relay"
         #expect(draft.token.isEmpty && draft.secret.isEmpty)
-        #expect(throws: RemoteRouteError.self) { try draft.resolve(previous: custom) }
-        draft.hostedSetupCode = "draft-code"
-        draft.hosted = false
-        #expect(draft.hostedSetupCode.isEmpty)
-        #expect(try draft.resolve(previous: custom) == custom)
-        draft.token = "draft-token"
+        draft.token = UUID().uuidString
         draft.secret = RelayConfiguration.generateSecret()
+        #expect(throws: RemoteRouteError.self) { try draft.resolve(previous: .standard) }
         draft.endpoint = "wss://another.example.com/v1/relay"
         #expect(draft.token.isEmpty && draft.secret.isEmpty)
-        #expect(throws: RemoteRouteError.self) { try draft.resolve(previous: custom) }
     }
 
-    @MainActor @Test func hostedRelayRequiresAPinnedPairAndExplicitSave() throws {
-        let trust = TrustStore(storage: InMemorySecureStorage())
-        let storage = InMemorySecureStorage()
-        let routes = RemoteRouteStore(storage: storage)
-        let macID = DeviceIdentity()
-        let mac = PairedPeer(id: macID.deviceId, name: "Mac", identityPublicKey: macID.publicKeyData)
-        let phoneID = trust.localIdentity()
-        let phone = PairedPeer(id: phoneID.deviceId, name: "iPhone", identityPublicKey: phoneID.publicKeyData)
-        let config = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
-                                            token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
-        let code = try config.hostedSetupCode(mac: macID, phone: phone)
-        let store = RemoteStore(clientName: "iPhone", trustStore: trust, routeStorage: storage,
-                                browseBonjour: false) { _ in }
+    @Test func automaticSetupOnlyInsertsOnceAndCannotOverwriteManualSettings() throws {
+        let store = RemoteRouteStore(storage: InMemorySecureStorage())
+        let stale = RemoteRouteDraft(try store.load(mac))
+        #expect(try store.canRequestHostedRelay(for: mac))
+        let relay = RelayConfiguration.automaticHosted()
+        try store.installHostedRelay(relay, for: mac)
+        let saved = try store.load(mac)
+        #expect(saved.relay == relay && saved.alertRelay == relay && saved.mode == .automatic)
+        #expect(try !store.canRequestHostedRelay(for: mac))
+        #expect(throws: RemoteRouteError.self) { try store.save(stale, for: mac) }
+        #expect(throws: KeychainError.self) { try store.installHostedRelay(.automaticHosted(), for: mac) }
+        #expect(try store.load(mac) == saved)
+        let changed = PairedPeer(id: mac.id, name: mac.name, identityPublicKey: DeviceIdentity().publicKeyData)
+        #expect(throws: RemoteRouteError.self) { try store.load(changed) }
 
-        var draft = RemoteRouteDraft()
-        #expect(!draft.usesRelay && draft.hosted)
-        #expect(try draft.resolve(previous: .standard) == .standard)
-        draft.useRelay = true
-        draft.hostedSetupCode = code
-        #expect(throws: RemoteRouteError.self) { try store.saveRoutes(draft, for: mac) }
-        trust.upsertPeer(mac)
-        #expect(try routes.load(mac) == .standard)
-        try store.saveRoutes(draft, for: mac)
-        let saved = try routes.load(mac)
-        #expect(saved.relay == config)
-        #expect(saved.alertRelay == config)
-        #expect(store.contactAlerts.status(mac) == nil)
-        var reopened = try store.routeDraft(for: mac)
-        #expect(reopened.hosted && reopened.token.isEmpty && reopened.secret.isEmpty && reopened.hostedSetupCode.isEmpty)
-        try store.saveRoutes(reopened, for: mac)
-        #expect(try routes.load(mac) == saved)
-        reopened.hostedSetupCode = try config.hostedSetupCode(mac: macID, phone: phone,
-                                                             now: Date().addingTimeInterval(-600))
-        #expect(throws: RemoteRouteError.self) { try store.saveRoutes(reopened, for: mac) }
-        #expect(try routes.load(mac) == saved)
-        let report = String(decoding: try store.diagnostics.report(), as: UTF8.self)
-        for value in [code, reopened.hostedSetupCode, config.secret, config.token] {
-            #expect(!report.contains(value))
+        try store.remove(mac)
+        let custom = try store.save(configured, for: mac)
+        #expect(try !store.canRequestHostedRelay(for: mac))
+        #expect(throws: KeychainError.self) { try store.installHostedRelay(relay, for: mac) }
+        #expect(try store.load(mac) == custom)
+    }
+
+    @Test(arguments: [false, true])
+    func disabledAndRemovedHostedRoutesStayOffAcrossLaunches(legacy: Bool) throws {
+        let storage = InMemorySecureStorage()
+        let store = RemoteRouteStore(storage: storage)
+        if legacy {
+            let old = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
+                                             token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
+            try store.seedLegacyRelay(old, for: mac)
+        } else {
+            try store.installHostedRelay(.automaticHosted(), for: mac)
         }
-        trust.removePeer(id: mac.id)
-        #expect(throws: RemoteRouteError.self) { try store.saveRoutes(draft, for: mac) }
+        let saved = try store.load(mac)
+        var draft = RemoteRouteDraft(saved)
+        #expect(draft.hasHosted && draft.token.isEmpty && draft.secret.isEmpty)
+        draft.relays[0].enabled = false
+        let disabled = try store.save(draft, for: mac)
+        #expect(disabled.relays.first?.configuration == saved.relay)
+        #expect(disabled.relay == nil && disabled.alertRelay == nil)
+        let reopened = RemoteRouteStore(storage: storage)
+        #expect(try !reopened.canRequestHostedRelay(for: mac))
+        draft = RemoteRouteDraft(try reopened.load(mac))
+        draft.relays[0].enabled = true
+        #expect(try reopened.save(draft, for: mac) == saved)
+        draft.removeRelay(draft.relays[0].id)
+        #expect(try reopened.save(draft, for: mac) == .standard)
+        #expect(try !store.canRequestHostedRelay(for: mac))
+        #expect(throws: KeychainError.self) { try store.installHostedRelay(.automaticHosted(), for: mac) }
+        try store.remove(mac)
+        #expect(try store.canRequestHostedRelay(for: mac))
     }
 
     @Test func invalidStorageCannotEnableOtherRoutes() throws {
@@ -291,30 +303,24 @@ struct RemoteRouteTests {
     }
 
     @Test func selfHostedPrecedesHostedUnlessTheUserHasChosenAnOrder() throws {
-        let macID = DeviceIdentity()
-        let mac = PairedPeer(id: macID.deviceId, name: "Mac", identityPublicKey: macID.publicKeyData)
-        let phoneID = DeviceIdentity()
-        let phone = PairedPeer(id: phoneID.deviceId, name: "iPhone", identityPublicKey: phoneID.publicKeyData)
-        let hosted = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
-                                            token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
+        let hosted = RelayConfiguration.automaticHosted()
         let store = RemoteRouteStore(storage: InMemorySecureStorage())
-        var draft = RemoteRouteDraft()
+        try store.installHostedRelay(hosted, for: mac)
+        let first = try store.load(mac)
+        var draft = RemoteRouteDraft(first)
         draft.mode = .relay
-        draft.hostedSetupCode = try hosted.hostedSetupCode(mac: macID, phone: phone)
-        let first = try store.save(draft, for: mac, phone: phoneID)
-        draft = RemoteRouteDraft(first)
         draft.addRelay()
         #expect(!draft.relays[0].hosted && draft.relays[1].hosted)
         draft.endpoint = configured.endpoint
         draft.token = UUID().uuidString
         draft.secret = RelayConfiguration.generateSecret()
-        let automatic = try store.save(draft, for: mac, phone: phoneID)
+        let automatic = try store.save(draft, for: mac)
         #expect(automatic.targets(discovered: nearby, peer: mac).compactMap(\.relay).last == hosted)
         #expect(automatic.alertRelay?.endpoint.absoluteString == configured.endpoint)
         #expect(automatic.relayForAlerts(endpoint: RelayConfiguration.hostedEndpoint) == hosted)
         draft = RemoteRouteDraft(automatic)
         draft.moveRelay(first.relays[0].id, by: -1)
-        let chosen = try store.save(draft, for: mac, phone: phoneID)
+        let chosen = try store.save(draft, for: mac)
         #expect(chosen.targets(discovered: nil, peer: mac).compactMap(\.relay).first == hosted)
         #expect(chosen.relay == hosted && chosen.alertRelay == hosted)
         #expect(chosen.relayForAlerts(endpoint: configured.endpoint) == automatic.alertRelay)
@@ -328,7 +334,7 @@ struct RemoteRouteTests {
         #expect(draft.relays[0].hosted && draft.relays.last?.id == third)
     }
 
-    @Test func addingCustomBeforeFillingPresetAndRemovingLastRelay() throws {
+    @Test func addingAndRemovingTheOnlyCustomRelay() throws {
         let store = RemoteRouteStore(storage: InMemorySecureStorage())
         var draft = RemoteRouteDraft()
         draft.mode = .relay

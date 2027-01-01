@@ -39,6 +39,14 @@ struct PairingView: View {
                 .pickerStyle(.segmented)
                 .padding()
 
+                Text(String(localized: "Pairing sets up caff.o.ke as a fallback when direct connections are unavailable. You can turn it off in Connection Settings."))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .accessibilityIdentifier("pairing.hostedNotice")
+
                 if let err = localError ?? store.errorMessage {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -178,37 +186,13 @@ struct PairingView: View {
 
 // MARK: - Native AVFoundation QR Scanner
 
-/// Only fills the selected Mac's secure entry field. The parent handles Save.
-struct RelayCodeScannerView: View {
-    let diagnostics: PhoneDiagnostics
-    let onCodeScanned: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            QRCodeScannerView(diagnostics: diagnostics,
-                              fallback: String(localized: "Camera unavailable. Close the scanner and paste the relay setup code."),
-                              onCodeScanned: onCodeScanned)
-                .navigationTitle(String(localized: "Scan Relay Code"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "Close")) { dismiss() }
-                    }
-                }
-        }
-    }
-}
-
 private struct QRCodeScannerView: UIViewControllerRepresentable {
     let diagnostics: PhoneDiagnostics
-    var fallback: String? = nil
     let onCodeScanned: (String) -> Void
 
     func makeUIViewController(context: Context) -> QRScannerViewController {
         let vc = QRScannerViewController()
         vc.diagnostics = diagnostics
-        vc.fallback = fallback
         vc.onCodeScanned = onCodeScanned
         return vc
     }
@@ -236,7 +220,6 @@ private final class CameraCapture: @unchecked Sendable {
 
 private final class QRScannerViewController: UIViewController, @MainActor AVCaptureMetadataOutputObjectsDelegate {
     weak var diagnostics: PhoneDiagnostics?
-    var fallback: String?
     var onCodeScanned: ((String) -> Void)?
 
     private var capture: CameraCapture?
@@ -307,13 +290,13 @@ private final class QRScannerViewController: UIViewController, @MainActor AVCapt
                         self?.configureSession()
                     } else {
                         self?.recordCamera(.failed, reason: .denied)
-                        self?.statusLabel.text = self?.fallback ?? String(localized: "Allow camera access in Settings or use Paste Code to pair.")
+                        self?.statusLabel.text = String(localized: "Allow camera access in Settings or use Paste Code to pair.")
                     }
                 }
             }
         default:
             recordCamera(.unavailable, reason: .denied)
-            statusLabel.text = fallback ?? String(localized: "Camera access is restricted. Check Settings or use Paste Code.")
+            statusLabel.text = String(localized: "Camera access is restricted. Check Settings or use Paste Code.")
         }
     }
 
@@ -322,7 +305,7 @@ private final class QRScannerViewController: UIViewController, @MainActor AVCapt
         let session = AVCaptureSession()
         guard let device = AVCaptureDevice.default(for: .video) else {
             recordCamera(.unavailable, reason: .cameraUnavailable)
-            statusLabel.text = fallback ?? String(localized: "No camera available. Use Paste Code to pair.")
+            statusLabel.text = String(localized: "No camera available. Use Paste Code to pair.")
             return
         }
 

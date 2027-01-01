@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public struct ContactSubscription: Decodable, Sendable, Equatable {
@@ -86,11 +85,15 @@ public struct ContactWatch: Sendable {
         parts.scheme = parts.scheme == "ws" ? "http" : "https"
         parts.path = "/v1/watch"
         guard let url = parts.url else { throw ContactWatchError.invalid }
-        let identifier = SHA256.hash(data: Data("caffeinate/watch/v1".utf8) + relay.secretBytes)
-            .map { String(format: "%02x", $0) }.joined()
+        let identifier = relay.watchIdentifier
+        let bearer: String
+        do { bearer = try await HostedRelayAdmission.shared.bearer(for: relay) }
+        catch RelayError.rejected { throw ContactWatchError.denied }
+        catch { throw ContactWatchError.unavailable }
+        try Task.checkCancellation()
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("Bearer " + relay.token, forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Message(watch: identifier, action: action, id: id, deviceToken: token))
         let options = URLSessionConfiguration.ephemeral
@@ -105,6 +108,9 @@ public struct ContactWatch: Sendable {
             guard let http = response as? HTTPURLResponse, http.url == url else { throw ContactWatchError.denied }
             switch http.statusCode {
             case 200: break
+            case 401 where relay.isAutomaticHosted:
+                await HostedRelayAdmission.shared.invalidate(relay, bearer: bearer)
+                throw ContactWatchError.unavailable
             case 300...399, 401, 403: throw ContactWatchError.denied
             case 400, 404, 405, 501: throw ContactWatchError.unsupported
             default: throw ContactWatchError.unavailable

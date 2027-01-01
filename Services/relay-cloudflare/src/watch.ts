@@ -1,14 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
+import { generation, type AdmissionEnv } from "./admission";
 import { sendAlert, type APNsEnv } from "./apns";
 
-interface WatchEnv extends APNsEnv {
-  CAFFEINATE_RELAY_TOKEN: string;
+interface WatchEnv extends APNsEnv, AdmissionEnv {
   CONTACT_ALERTS?: string;
-}
-
-export async function tenantID(token: string): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export type Action = "inspect" | "subscribe" | "refresh" | "beat" | "cancel";
@@ -80,9 +75,9 @@ export class Watch extends DurableObject<WatchEnv> {
     }
   }
 
-  async apply(cmd: Command): Promise<{ id: string; active: boolean } | null> {
-    const tenant =
-      cmd.action === "subscribe" ? await tenantID(this.env.CAFFEINATE_RELAY_TOKEN) : undefined;
+  async apply(cmd: Command, automatic = false): Promise<{ id: string; active: boolean } | null> {
+    const tenant = cmd.action === "subscribe" ? await generation(this.env, automatic) : undefined;
+    if (cmd.action === "subscribe" && !tenant) throw new Error("Admission unavailable");
     const old = this.ctx.storage.kv.get<Subscription>("watch");
     const state = update(old, cmd, Date.now(), tenant);
     if (old !== state) await this.save(state);
@@ -93,11 +88,12 @@ export class Watch extends DurableObject<WatchEnv> {
   async alarm(): Promise<void> {
     // A deployment may have disabled alerts or rotated its access token
     // while this instance was dormant. Never deliver for an old tenant.
-    const tenant =
-      this.env.CAFFEINATE_RELAY_TOKEN && (await tenantID(this.env.CAFFEINATE_RELAY_TOKEN));
     const current = () => this.ctx.storage.kv.get<Subscription>("watch");
+    const previous = current();
+    if (!previous) return;
+    const tenant = await generation(this.env, previous.tenant.startsWith("auto/"));
     const state = current();
-    if (!state) return;
+    if (!state || state.tenant !== previous.tenant) return;
     const now = Date.now();
     if (state.expires <= now || this.env.CONTACT_ALERTS !== "enabled" || state.tenant !== tenant)
       return this.save(undefined);

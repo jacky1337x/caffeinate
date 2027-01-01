@@ -36,6 +36,17 @@ it.each([
       WATCHES: { type: "durable-object", worker: name, exportName: "Watch" },
       CONTACT_ALERTS: { type: "text", value: alerts ? "enabled" : "disabled" },
       CAFFEINATE_RELAY_TOKEN: secret,
+      ...(hosted
+        ? {
+            HOSTED_ISSUANCE: { type: "text", value: "enabled" },
+            CAFFEINATE_ISSUER_KEY: secret,
+            ISSUE_LIMIT: {
+              type: "rate-limit",
+              namespace: "879201",
+              simple: { limit: 30, period: 60 },
+            },
+          }
+        : {}),
       ...(alerts
         ? {
             APNS_ENVIRONMENT: secret,

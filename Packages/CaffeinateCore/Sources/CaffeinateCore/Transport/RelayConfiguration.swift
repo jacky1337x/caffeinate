@@ -32,8 +32,8 @@ public struct RelayRoute: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// Persist only in secure storage. The operator token grants access to the
-/// relay. The independent per-phone secret never leaves the two endpoints.
+/// Persist only in secure storage. Enrollment material is independent of
+/// the per-phone encryption secret, which never leaves the two endpoints.
 public struct RelayConfiguration: Codable, Sendable, Equatable, CustomStringConvertible {
     public static let hostedEndpoint = "wss://caff.o.ke/v1/relay"
     public var isHosted: Bool { endpointKey == Self.hostedEndpoint }
@@ -53,12 +53,37 @@ public struct RelayConfiguration: Codable, Sendable, Equatable, CustomStringConv
     }
 
     public let endpoint: URL
+    /// Legacy and self-hosted access token. Automatic routes keep only an
+    /// enrollment key on disk. Their short-lived Bearer lives in memory.
     public let token: String
+    let enrollment: String?
+    public var isAutomaticHosted: Bool { enrollment != nil }
     public let secret: String
     public var description: String { "RelayConfiguration(<redacted>)" }
 
     public static func generateSecret() -> String {
         SymmetricKey(size: .bits256).withUnsafeBytes { hex($0) }
+    }
+
+    public static func automaticHosted() -> Self {
+        Self(automaticEndpoint: URL(string: hostedEndpoint)!,
+             enrollment: generateSecret(), secret: generateSecret())
+    }
+
+    private init(automaticEndpoint: URL, enrollment: String, secret: String) {
+        endpoint = automaticEndpoint
+        token = ""
+        self.enrollment = enrollment
+        self.secret = secret
+    }
+
+    /// As with the other loopback initializer, this is never accepted from
+    /// the wire, secure storage or the public API.
+    func onTestRelay(port: UInt16) throws -> Self {
+        guard let enrollment, port != 0, let url = URL(string: "ws://127.0.0.1:\(port)/v1/relay") else {
+            throw RelayError.invalidConfiguration
+        }
+        return Self(automaticEndpoint: url, enrollment: enrollment, secret: secret)
     }
 
     private static func validateEndpoint(_ endpoint: String) throws -> URL {
@@ -92,26 +117,50 @@ public struct RelayConfiguration: Codable, Sendable, Equatable, CustomStringConv
         }
         self.endpoint = validatedEndpoint
         self.token = token
+        enrollment = nil
         self.secret = secret
     }
 
-    private enum CodingKeys: String, CodingKey { case endpoint, token, secret }
+    private enum CodingKeys: String, CodingKey { case endpoint, token, enrollment, secret }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(endpoint: fields.decode(String.self, forKey: .endpoint),
-                      token: fields.decode(String.self, forKey: .token),
-                      secret: fields.decode(String.self, forKey: .secret))
+        let endpoint = try fields.decode(String.self, forKey: .endpoint)
+        let secret = try fields.decode(String.self, forKey: .secret)
+        if fields.contains(.enrollment) {
+            let key = try fields.decode(String.self, forKey: .enrollment)
+            guard endpoint == Self.hostedEndpoint, !fields.contains(.token), key != secret,
+                  Self.bytes(key, length: 32) != nil, Self.bytes(secret, length: 32) != nil else {
+                throw RelayError.invalidConfiguration
+            }
+            self.init(automaticEndpoint: try Self.validateEndpoint(endpoint), enrollment: key, secret: secret)
+        } else {
+            try self.init(endpoint: endpoint, token: fields.decode(String.self, forKey: .token), secret: secret)
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(endpoint.absoluteString, forKey: .endpoint)
-        try fields.encode(token, forKey: .token)
+        if let enrollment {
+            try fields.encode(enrollment, forKey: .enrollment)
+        } else {
+            try fields.encode(token, forKey: .token)
+        }
         try fields.encode(secret, forKey: .secret)
     }
 
+    var watchIdentifier: String {
+        let input = isAutomaticHosted
+            ? Data(("caffeinate/watch/auto/v1" + route).utf8)
+            : Data("caffeinate/watch/v1".utf8) + secretBytes
+        return Self.hex(SHA256.hash(data: input))
+    }
+
     var route: String {
+        if let enrollment {
+            return Self.hex(SHA256.hash(data: Self.bytes(enrollment, length: 32)!))
+        }
         var hash = SHA256()
         hash.update(data: Data("caffeinate/relay/v1/route".utf8))
         hash.update(data: secretBytes)
@@ -185,7 +234,7 @@ extension RelayConfiguration {
     /// Only display locally after direct pairing. The import window does not
     /// change the lifetime of the service token or the individual route secret.
     public func hostedSetupCode(mac: DeviceIdentity, phone: PairedPeer, now: Date = Date()) throws -> String {
-        guard isHosted else { throw RelayError.invalidConfiguration }
+        guard isHosted, !isAutomaticHosted else { throw RelayError.invalidConfiguration }
         var payload = try Self.peerBinding(mac.deviceId, mac.publicKeyData)
         payload += try Self.peerBinding(phone.id, phone.identityPublicKey)
         payload += secretBytes

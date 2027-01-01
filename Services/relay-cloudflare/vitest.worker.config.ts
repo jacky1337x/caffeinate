@@ -12,12 +12,15 @@ export default defineConfig({
         cf: false,
         compatibilityDate: "2026-06-01",
         compatibilityFlags: ["nodejs_compat"],
+        ratelimits: { ISSUE_LIMIT: { namespace_id: "879201", simple: { limit: 30, period: 60 } } },
         durableObjects: {
           WATCHES: { className: "Watch", useSQLite: true },
           RELAYS: { className: "Relay", useSQLite: true },
         },
         bindings: {
           CONTACT_ALERTS: "enabled",
+          HOSTED_ISSUANCE: "enabled",
+          CAFFEINATE_ISSUER_KEY: "ab".repeat(32),
           CAFFEINATE_RELAY_TOKEN: "test".repeat(10),
           APNS_ENVIRONMENT: "sandbox",
           APNS_TOPIC: "local.caffeinate.test",

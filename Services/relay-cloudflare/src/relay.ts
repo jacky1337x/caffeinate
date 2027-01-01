@@ -2,12 +2,16 @@ import { DurableObject } from "cloudflare:workers";
 
 const maxRoutes = 64;
 const maxSockets = 2 * maxRoutes + 16;
+const pairSockets = 4;
+export const routeHeader = "X-Caffeinate-Authorized-Route";
 const helloTimeout = 5_000;
 const minFrame = 33;
 const maxFrame = 1_048_608;
 
 type Hello = { role: "host" | "join"; route: string };
-type Attachment = { role: "pending"; deadline: number } | (Hello & { channel: string | null });
+type Attachment =
+  | { role: "pending"; deadline: number; allowedRoute?: string }
+  | (Hello & { channel: string | null });
 type Room = { host: WebSocket; join?: WebSocket; channel: string | null };
 type Rejection = "invalid" | "version" | "busy" | "capacity" | "offline";
 
@@ -84,11 +88,15 @@ export class Relay extends DurableObject<unknown> {
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
       return new Response(null, { status: 400 });
-    if (this.sockets.size >= maxSockets) return new Response(null, { status: 503 });
+    const allowedRoute = request.headers.get(routeHeader) ?? undefined;
+    if (this.sockets.size >= (allowedRoute ? pairSockets : maxSockets))
+      return new Response(null, { status: 503 });
     const { 0: client, 1: server } = new WebSocketPair();
     server.binaryType = "arraybuffer";
     this.ctx.acceptWebSocket(server);
-    this.attach(server, { role: "pending", deadline: Date.now() + helloTimeout });
+    // A pending hello can arrive after hibernation. Persist its scope on the
+    // socket until registration replaces it with the validated route.
+    this.attach(server, { role: "pending", deadline: Date.now() + helloTimeout, allowedRoute });
     await this.schedule();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -120,9 +128,10 @@ export class Relay extends DurableObject<unknown> {
     this.drop(socket);
   }
 
-  private register(socket: WebSocket, data: string | ArrayBuffer) {
+  private register(socket: WebSocket, data: string | ArrayBuffer, allowedRoute?: string) {
     const hello = parseHello(data);
     if (typeof hello === "string") return this.reject(socket, hello);
+    if (allowedRoute && hello.route !== allowedRoute) return this.reject(socket, "invalid");
     const room = this.rooms.get(hello.route);
     if (hello.role === "host") {
       if (room) return this.reject(socket, "busy");
@@ -150,7 +159,7 @@ export class Relay extends DurableObject<unknown> {
     if (meta.role === "pending") {
       try {
         if (Date.now() >= meta.deadline) this.drop(socket);
-        else this.register(socket, data);
+        else this.register(socket, data, meta.allowedRoute);
       } catch {
         this.drop(socket);
       }

@@ -1,6 +1,6 @@
 # 设备端到端加密协议规范（Caffeinate E2EE v1）
 
-Mac 与 iPhone 在局域网和私有网络上使用 TCP 直连。已配对设备也可通过[自托管 WSS 中继](RELAY_PROTOCOL.md)转发完整的加密封装帧。三条线路共用 [ProtocolMessages.swift](../Packages/CaffeinateCore/Sources/CaffeinateCore/Models/ProtocolMessages.swift) 中的消息和 [E2EESession.swift](../Packages/CaffeinateCore/Sources/CaffeinateCore/Crypto/E2EESession.swift) 中的设备会话。
+Mac 与 iPhone 在局域网和私有网络上使用 TCP 直连。已配对设备也可通过[内置或自托管 WSS 中继](RELAY_PROTOCOL.md)转发完整的加密封装帧。各条线路共用 [ProtocolMessages.swift](../Packages/CaffeinateCore/Sources/CaffeinateCore/Models/ProtocolMessages.swift) 中的消息和 [E2EESession.swift](../Packages/CaffeinateCore/Sources/CaffeinateCore/Crypto/E2EESession.swift) 中的设备会话。
 
 ## 1. 安全目标与威胁模型
 
@@ -181,9 +181,20 @@ Mac 上明确开启分享后，已认证设备收到的 `MacPowerSnapshot` 可�
 
 [手机监控区域](../Apps/CaffeinateiOS/Views/MonitoringSection.swift)按 iPhone 本地时间显示最近收到有效快照的时刻。新鲜度采用 Mac 快照生成与采样之间的间隔，加上手机收包后的经过时间，避免直接相减两台设备的时钟。合计满 15 秒或任一间隔为负时，读数及告警都降为未知。断线、切换 Mac、回到前台等待刷新或后续快照撤销分享时，停止展示此前的监控摘要。离线摘要不保留这些读数。
 
+### 6.4 直连时自动配置内置中继
+
+首次配对和已配对设备再次直连时都可执行以下交换。它只使用当前 TCP 会话上的加密应用帧，不修改配对码、握手或 Bonjour 版本，也不依赖互联网。
+
+1. iPhone 发送 `getStatus`。Mac 只在直连成功回执中附加可选的 `commandResult.hostedRelayVersion: 1`。旧版 iPhone 忽略它。字段缺失、版本不支持、请求 ID 或快照设备 ID 不符、查询失败或经中继连接时，新版 iPhone 不发起配置。每次重连重新协商。
+2. [iPhone](../Apps/CaffeinateiOS/App/RemoteStore.swift) 接管连接后，若这台 Mac 没有已保存的线路设置，则发送 `hostedRelayRequest(requestId)`。Mac 只接受已协商此能力、仍受信任的直连请求。初始快照、状态广播和普通命令回执均不含线路凭据。
+3. [Mac](../Apps/CaffeinateMac/System/RelayProfiles.swift) 先将这台手机的专属配置写入钥匙串，再用相同的 UUID 单独回复 `hostedRelayResult(requestId, configuration)`。重复请求复用已启用的自动配置。开关关闭、无法保存或只有手动线路时，回复中不含配置。旧版共享令牌和自托管凭据不参与交换。
+4. iPhone 核对当前连接、请求 ID 和固定身份，仅接受固定内置地址、互不相同的 32 字节登记密钥 `enrollment` 与路由加密密钥 `secret`。配置不能同时携带 `token`。只在本机尚无设置时插入钥匙串，不覆盖用户刚保存的选择。断线、切换设备或撤销配对后，迟到的回复失效。
+
+请求等待 8 秒。未取得配置不影响已认证的直连控制，下次符合条件的直连可以重试。设备各自经 HTTPS 申请临时准入令牌，只有登记密钥交给签发服务。详见[中继协议](RELAY_PROTOCOL.md)。
+
 ## 7. 验证范围
 
-`make test-relay` 单独构建 Go 中继，运行竞态检查及 Swift 与 Go 的回环互通测试。覆盖多手机并发、服务重启和切回直连时的重新认证。`make test-cloudflare` 在本机 workerd 运行同组互通用例并检查休眠恢复。可选的 HTTPS 订阅和心跳独立于设备会话。元数据与真机验收见[中继协议](RELAY_PROTOCOL.md)。
+`make test-relay` 单独构建 Go 中继，运行竞态检查及 Swift 与 Go 的回环互通测试。覆盖多手机并发、服务重启、经中继不能协商自动配置和切回直连时的重新认证。`make test-cloudflare` 在本机 workerd 运行同组互通用例，检查离线配对后两端分别领令牌、关闭直连后重新认证和对象休眠恢复。可选的 HTTPS 订阅和心跳独立于设备会话。元数据与真机验收见[中继协议](RELAY_PROTOCOL.md)。
 
 `make test` 运行[会话测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/E2EESessionTests.swift)和[环回与快照兼容测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/LANIntegrationTests.swift)。环回使用本地 TCP、内存信任存储和模拟的 Mac 命令处理器，关闭 Bonjour 广播。覆盖立即重连、锁屏已执行但回执中断后查询状态、撤销信任后关闭活动连接、工作屏挂载与卸载、拒绝旧修订。另核对监控摘要启停、字段白名单、未知与零值的区分，并用旧字段集检查快照解码兼容性。
 

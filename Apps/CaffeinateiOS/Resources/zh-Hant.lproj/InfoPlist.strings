@@ -1,2 +1,2 @@
 "NSLocalNetworkUsageDescription" = "Caffeinate 在區域網路上尋找 Mac 並建立加密連線，以同步電源狀態和鎖定螢幕。";
-"NSCameraUsageDescription" = "用來掃描 Mac 上 Caffeinate 顯示的配對碼和中繼設定碼。";
+"NSCameraUsageDescription" = "用來掃描 Mac 上 Caffeinate 顯示的配對碼。";

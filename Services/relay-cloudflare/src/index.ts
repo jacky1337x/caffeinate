@@ -1,28 +1,15 @@
 import { apnsConfigured, type APNsEnv } from "./apns";
-import { Relay } from "./relay";
-import { Watch, tenantID, type Command } from "./watch";
+import { admit, issue, reject, watchID, type AdmissionEnv } from "./admission";
+import { Relay, routeHeader } from "./relay";
+import { Watch, type Command } from "./watch";
 
 export { Relay, Watch };
 
-interface Env extends APNsEnv {
-  CAFFEINATE_RELAY_TOKEN?: string;
+interface Env extends APNsEnv, AdmissionEnv {
   CONTACT_ALERTS?: string;
   RELAYS: DurableObjectNamespace<Relay>;
   WATCHES: DurableObjectNamespace<Watch>;
 }
-
-const bytes = new TextEncoder();
-
-async function tenantFor(request: Request, token: string | undefined): Promise<string | undefined> {
-  if (!token || !/^[a-zA-Z0-9_-]{32,128}$/.test(token)) return;
-  const actual = bytes.encode(request.headers.get("Authorization") ?? "");
-  const expected = bytes.encode("Bearer " + token);
-  if (actual.length !== expected.length || !crypto.subtle.timingSafeEqual(actual, expected)) return;
-  return tenantID(token);
-}
-
-const headers = { "Cache-Control": "no-store" };
-const reject = (status: number) => new Response(null, { status, headers });
 
 async function watchCommand(request: Request): Promise<{ watch: string; cmd: Command } | null> {
   if (request.headers.get("content-type") !== "application/json" || !request.body) return null;
@@ -76,26 +63,38 @@ export default {
       url.pathname === "/v1/relay" &&
       request.headers.get("Upgrade")?.toLowerCase() === "websocket";
     const watch = request.method === "POST" && url.pathname === "/v1/watch";
-    if (!relay && !watch) return reject(404);
-    const tenant = await tenantFor(request, env.CAFFEINATE_RELAY_TOKEN);
-    if (!tenant) return reject(401);
     try {
+      if (request.method === "POST" && url.pathname === "/v1/issue")
+        return await issue(request, env);
+      if (!relay && !watch) return reject(404);
+      const admission = await admit(request, env);
+      if (!admission) return reject(401);
+      const { tenant, route } = admission;
       if (relay) {
         // The v1 route arrives after the upgrade. Keep each bounded relay
         // namespace isolated by admission token, never forward the Bearer.
         const sanitized = new Request(request);
         sanitized.headers.delete("Authorization");
+        sanitized.headers.delete(routeHeader);
+        if (route) sanitized.headers.set(routeHeader, route);
         return await env.RELAYS.getByName(tenant).fetch(sanitized);
       }
       const input = await watchCommand(request).catch(() => null);
       if (!input) return reject(400);
+      if (route && input.watch !== (await watchID(route))) return reject(403);
       if (
         (env.CONTACT_ALERTS !== "enabled" || !apnsConfigured(env)) &&
         input.cmd.action !== "cancel"
       )
         return reject(501);
-      const subscription = await env.WATCHES.getByName(tenant + "/" + input.watch).apply(input.cmd);
-      return Response.json({ version: 1, subscription }, { headers });
+      const subscription = await env.WATCHES.getByName(tenant + "/" + input.watch).apply(
+        input.cmd,
+        !!route,
+      );
+      return Response.json(
+        { version: 1, subscription },
+        { headers: { "Cache-Control": "no-store" } },
+      );
     } catch {
       return reject(503);
     }

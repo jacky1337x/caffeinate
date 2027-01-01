@@ -17,7 +17,12 @@ public enum RemoteCommand: Codable, Equatable, Sendable {
 /// Application-layer messages transmitted exclusively inside ChaCha20-Poly1305 encrypted records.
 public enum WireMessage: Codable, Equatable, Sendable {
     case command(requestId: UUID, command: RemoteCommand)
-    case commandResult(requestId: UUID, ok: Bool, message: String?, snapshot: MacPowerSnapshot)
+    // Older v1 decoders ignore the extra key inside this existing case. Only
+    // a direct getStatus reply can advertise the new, private exchange.
+    case commandResult(requestId: UUID, ok: Bool, message: String?, snapshot: MacPowerSnapshot,
+                       hostedRelayVersion: Int? = nil)
+    case hostedRelayRequest(requestId: UUID)
+    case hostedRelayResult(requestId: UUID, configuration: RelayConfiguration?)
     case statusUpdate(MacPowerSnapshot)
     case pong(nonce: UInt64, serverTime: Date)
     case error(code: String, message: String)

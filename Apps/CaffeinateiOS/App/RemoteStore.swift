@@ -40,10 +40,12 @@ final class RemoteStore {
     private var inBackground = false
     private var allowAutoConnect = true
     private let routes: RemoteRouteStore
+    private let allowRelayConnections: Bool
     let contactAlerts: ContactAlerts
     let diagnostics: PhoneDiagnostics
     private(set) var currentRoute: RemoteRoute?
     private(set) var currentRelayHost: String?
+    @ObservationIgnored private var hostedSetup: Task<Void, Never>?
     @ObservationIgnored private var directRetry: Task<Void, Never>?
     @ObservationIgnored private var directCandidate: (id: UUID, client: CaffeinateClient, closed: Bool)?
     @ObservationIgnored private var automatic = false
@@ -67,17 +69,13 @@ final class RemoteStore {
             guard trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey else {
                 throw RemoteRouteError.identity
             }
-            if let draft {
-                updated = try routes.save(draft, for: peer, phone: trustStore.localIdentity())
-            } else {
-                try routes.remove(peer)
-                updated = .standard
-            }
+            updated = try routes.save(draft, for: peer)
         } catch {
             diagnostics.record(.routes, .failed, reason: .classify(error))
             throw error
         }
         diagnostics.record(.routes, .changed, route: updated.mode)
+        if activePeerID == peer.id { hostedSetup?.cancel() }
         contactAlerts.routeChanged(peer, to: updated.relayForAlerts(endpoint: contactAlerts.subscriptionEndpoint(peer)))
         if activePeerID == peer.id, allowAutoConnect {
             // Editing standby relays must not interrupt a live local session.
@@ -89,7 +87,7 @@ final class RemoteStore {
     }
 
     init(clientName: String, trustStore: TrustStore, routeStorage: any SecureKeyStorage, browseBonjour: Bool = true,
-         diagnostics: PhoneDiagnostics = PhoneDiagnostics(),
+         diagnostics: PhoneDiagnostics = PhoneDiagnostics(), allowRelayConnections: Bool = true,
          triggerHaptic: @escaping (Feedback) -> Void) {
         self.diagnostics = diagnostics
         diagnostics.record(.launch, .started)
@@ -97,6 +95,7 @@ final class RemoteStore {
         self.trustStore = trustStore
         let routes = RemoteRouteStore(storage: routeStorage)
         self.routes = routes
+        self.allowRelayConnections = allowRelayConnections
         self.contactAlerts = ContactAlerts(trust: trustStore, routes: routes, diagnostics: diagnostics)
         self.triggerHaptic = triggerHaptic
         self.pairedPeers = trustStore.allPeers()
@@ -318,7 +317,7 @@ final class RemoteStore {
             return
         }
         let nearby = discoveredHosts.first { $0.deviceId == trusted.id }?.endpoint
-        let targets = profile.targets(discovered: nearby, peer: trusted)
+        let targets = profile.targets(discovered: nearby, peer: trusted).filter { allowRelayConnections || $0.route != .relay }
         guard !targets.isEmpty else {
             diagnostics.record(.connection, .unavailable, route: profile.mode, reason: .offline)
             failConnection(RemoteRouteError.unavailable.localizedDescription, recoverable: true)
@@ -471,6 +470,30 @@ final class RemoteStore {
         connectionState = .connected(peer: peer)
         diagnostics.record(.sync, .succeeded, route: currentRoute)
         errorMessage = nil
+        requestHostedRelayIfNeeded(for: peer)
+    }
+
+    // Only a direct session that has answered our status request may enroll.
+    // Setup is optional. A failed or unsupported request leaves the direct
+    // connection usable and can be retried on the next authenticated visit.
+    private func requestHostedRelayIfNeeded(for peer: PairedPeer) {
+        guard let client, currentRoute == .local || currentRoute == .privateNetwork else { return }
+        let attempt = connectionID
+        hostedSetup?.cancel()
+        hostedSetup = Task { [weak self, routes] in
+            do {
+                guard !Task.isCancelled, try routes.canRequestHostedRelay(for: peer),
+                      let relay = try await client.requestHostedRelay(),
+                      !Task.isCancelled, let self, self.connectionID == attempt, self.client === client,
+                      self.connectedPeer?.id == peer.id, !self.inBackground,
+                      self.trustStore.peer(id: peer.id)?.identityPublicKey == peer.identityPublicKey else { return }
+                try routes.installHostedRelay(relay, for: peer)
+                self.diagnostics.record(.routes, .changed, route: .relay)
+            } catch {
+                guard !Task.isCancelled, let self, self.connectionID == attempt else { return }
+                self.diagnostics.record(.routes, .failed, route: .relay, reason: .classify(error))
+            }
+        }
     }
 
     /// An explicit switch, cancellation or unpair clears the in-memory report.
@@ -740,6 +763,8 @@ final class RemoteStore {
 
     private func closeConnection() {
         connectionID = UUID()
+        hostedSetup?.cancel()
+        hostedSetup = nil
         directRetry?.cancel()
         directRetry = nil
         directCandidate?.client.disconnect()

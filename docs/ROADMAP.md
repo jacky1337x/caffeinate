@@ -20,10 +20,10 @@
 | 检查 | 结果 |
 | --- | --- |
 | [工程生成](../project.yml) | 连续生成工程后，工程文件、两端 Info.plist 和 Mac entitlements 的校验值保持一致。两个产物都有应用图标、Bonjour、局域网说明，Mac 保留菜单栏声明，iOS 保留相机说明 |
-| [语言资源](../SharedUI/Resources/) | 应用的 801 条和共享包的 101 条文案均有英语、简体中文、繁体中文。独立程序加载 Mac 构建资源验证了 `en-US`、`zh-CN`、`zh-TW` 和 `zh-HK` 的语言匹配，以及仅有法语偏好时回退到英语 |
-| [共享包测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/) | 截至 2027-01-01，含托管配置码、并行登记多条中继和公网加密中继互通在内共 37 项通过。五项真实 TCP 环回测试覆盖配对、立即重连、回执中断后无重发、撤销配对、工作屏控制和监控摘要开关。命令使用模拟 Mac 状态 |
-| [无宿主测试](../Tests/CaffeinateMacTests/) | 截至 2027-01-01，223 项通过（含主动启用的公网切换测试）。覆盖配对和局域网发现去重、多设备和多条中继、双屏断开、供电与退出、虚拟屏、授权延迟、离线摘要、诊断报告、多语言资源以及 [iPhone 日志](../Tests/CaffeinateMacTests/PhoneDiagnosticsTests.swift)的保留期限、清空、隐私和错误分类 |
-| [iOS 界面测试](../Tests/CaffeinateiOSUITests/CaffeinateiOSUITests.swift) | iOS 27.3 的 iPhone 15 Pro 浅色和 iPhone SE（第 3 代）深色模拟器各运行六项 XCUITest。覆盖多工作站配对与切换、中继排序、托管设置码校验、三种语言、配对输入、相机不可用、加密回环配对、定时、模拟锁屏、回前台不重复指令、断线只读摘要和日志导出。仅 Debug 模拟器在测试标记生效时使用临时身份并跳过 Bonjour 浏览。 |
+| [语言资源](../SharedUI/Resources/) | 应用和共享包的文案均有英语、简体中文、繁体中文。独立程序加载 Mac 构建资源验证了 `en-US`、`zh-CN`、`zh-TW` 和 `zh-HK` 的语言匹配，以及仅有法语偏好时回退到英语 |
+| [共享包测试](../Packages/CaffeinateCore/Tests/CaffeinateCoreTests/) | 截至 2027-01-01，共享包共 48 项。默认运行 41 项，其余按需启用本机中继或公网测试。真实 TCP 环回测试覆盖内置线路同步、旧版兼容、配对、立即重连、回执中断后无重发、撤销配对、工作屏控制和监控摘要开关。命令使用模拟 Mac 状态 |
+| [无宿主测试](../Tests/CaffeinateMacTests/) | 截至 2027-01-01，247 项通过（含主动启用的公网切换测试）。覆盖配对和局域网发现去重、多设备和多条中继、双屏断开、供电与退出、虚拟屏、授权延迟、离线摘要、诊断报告、多语言资源以及 [iPhone 日志](../Tests/CaffeinateMacTests/PhoneDiagnosticsTests.swift)的保留期限、清空、隐私和错误分类 |
+| [iOS 界面测试](../Tests/CaffeinateiOSUITests/CaffeinateiOSUITests.swift) | iOS 27.3 的 iPhone 15 Pro 浅色和 iPhone SE（第 3 代）深色模拟器各运行六项 XCUITest。覆盖多工作站配对与切换、中继排序、内置线路自动开通与停用、三种语言、配对输入、相机不可用、加密回环配对、定时、模拟锁屏、回前台不重复指令、断线只读摘要和日志导出。仅 Debug 模拟器在测试标记生效时使用临时身份并跳过 Bonjour 浏览。 |
 | [日志导出](../scripts/test-ios.sh) | 在临时模拟器制造配对错误，重启后核对原因分类及敏感输入是否已排除，保存到系统「文件」，打开分享面板并验证清空。删除模拟器前逐字节比较保存的 JSON 和应用内预览。 |
 | [主屏图标](../Tests/CaffeinateiOSUITests/HomePreview.swift) | 在独立的 iPhone 15 Pro 模拟器切换默认、深色、透明和色调外观。每种外观保存主屏与图标截图。 |
 
@@ -104,7 +104,7 @@
 
 ## M4 私有网络与自托管
 
-已实现固定直连端口、逐台 Mac 的线路选择、双端 Keychain 配置和[自托管 Go 中继](../Services/relay/README.md)。首次配对走直连。默认使用局域网，私有地址和中继需先配置。服务地址与凭据不写入 JSONC。连接失败时仅尝试用户允许的线路，认证失败时停止自动尝试。协议和可见元数据见[中继协议](RELAY_PROTOCOL.md)。
+已实现固定直连端口、逐台 Mac 的线路选择、双端 Keychain 配置和[自托管 Go 中继](../Services/relay/README.md)。首次配对走直连。默认使用局域网，内置中继随配对自动开通，私有地址和自托管中继需先配置。服务地址与凭据不写入 JSONC。连接失败时仅尝试用户允许的线路，认证失败时停止自动尝试。协议和可见元数据见[中继协议](RELAY_PROTOCOL.md)。
 
 | 检查 | 本机验证结果 |
 | --- | --- |
@@ -121,7 +121,7 @@
 
 ## M5 可选 Cloudflare 中继与失联提醒
 
-本地已完成 [Worker 和部署说明](../Services/relay-cloudflare/README.md)。服务由用户选定，默认不启用。可独立运行 Go 版或无推送密钥的 Worker。带提醒的 Worker 需要 Apple 推送配置。内置的 `caff.o.ke` 供持有令牌的内部测试用户使用。构建 4 起，两端可在内置线路上主动启用失联提醒。服务端通过 `hosted-alerts` 配置 APNs 生产环境，无需重新配对。未开放公开注册。
+本地已完成 [Worker 和部署说明](../Services/relay-cloudflare/README.md)。内置中继随配对自动开通，可逐台停用。可独立运行 Go 版或无推送密钥的 Worker。带提醒的 Worker 需要 Apple 推送配置。构建 6 起，内置的 `caff.o.ke` 按设备对自动签发一小时有效的令牌。已用临时身份通过回环 TCP 配对，关闭直连后分别通过自动签发和旧版令牌连接公网中继并读回模拟状态。运行 `TEST_RUNNER_CAFFEINATE_TEST_PUBLIC_ISSUE=1 make test-mac` 可复验双端应用的自动开通、切换与撤销。构建 4 起，两端可在内置线路上主动启用失联提醒。服务端通过 `hosted-alerts` 配置 APNs 生产环境，无需重新配对。
 
 Mac 的「网络与中继」管理手机线路并链接到仓库内的[自托管指南](../Services/README.md)。客户端不打包部署源码。Release 检查会阻止中继源码归档和部署工具进入应用，并检查三个可执行文件的调试符号已分离。[Worker 部署入口](../Services/relay-cloudflare/scripts/deploy.mjs)支持终端交互或 CI，发布前先执行本地预检。[部署流程测试](../Services/relay-cloudflare/test/deploy.test.mjs)使用模拟命令，未发布线上服务。
 

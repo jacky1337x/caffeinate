@@ -7,13 +7,15 @@ struct SimulatedMac: Sendable {
     private let server: CaffeinateServer
     private let state: State
 
-    init(name: String = Self.name) {
+    init(name: String = Self.name, withHostedRelay: Bool = false) {
+        let relay = withHostedRelay ? RelayConfiguration.automaticHosted() : nil
         let trust = TrustStore(storage: InMemorySecureStorage())
         let state = State(id: trust.localIdentity().deviceId, name: name)
         self.state = state
         server = CaffeinateServer(serverName: name, trustStore: trust, advertiseBonjour: false,
                                   snapshotProvider: { await state.snapshot() },
-                                  commandHandler: { command, _ in await state.handle(command) })
+                                  commandHandler: { command, _ in await state.handle(command) },
+                                  callbacks: .init(hostedRelay: { _ in relay }))
     }
 
     var syncCount: Int { get async { await state.syncCount } }

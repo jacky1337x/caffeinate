@@ -2,12 +2,13 @@
 // process supplies a fresh admission token and restarts us on an ephemeral port.
 import { Miniflare, Response, convertV4MiniflareOptions } from "miniflare";
 import { fileURLToPath } from "node:url";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 const match = /^127\.0\.0\.1:(\d+)$/.exec(process.argv[3] || "");
 if (!match || process.argv[2] !== "-listen" || !process.env.CAFFEINATE_RELAY_TOKEN) process.exit(2);
 const base = new URL("../.cloudflare/output/v1/workers/default/", import.meta.url);
 const config = JSON.parse(readFileSync(new URL("worker.config.json", base)));
+const issue = process.env.CAFFEINATE_TEST_ISSUE === "1";
 const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
 const runtime = new Miniflare(
   convertV4MiniflareOptions({
@@ -18,6 +19,9 @@ const runtime = new Miniflare(
     host: "127.0.0.1",
     port: Number(match[1]),
     compatibilityDate: config.compatibilityDate,
+    ratelimits: issue
+      ? { ISSUE_LIMIT: { namespace_id: "879201", simple: { limit: 30, period: 60 } } }
+      : {},
     durableObjects: {
       RELAYS: { className: "Relay", useSQLite: true },
       WATCHES: { className: "Watch", useSQLite: true },
@@ -25,6 +29,9 @@ const runtime = new Miniflare(
     bindings: {
       CONTACT_ALERTS: "enabled",
       CAFFEINATE_RELAY_TOKEN: process.env.CAFFEINATE_RELAY_TOKEN,
+      ...(issue
+        ? { HOSTED_ISSUANCE: "enabled", CAFFEINATE_ISSUER_KEY: randomBytes(32).toString("hex") }
+        : {}),
       APNS_ENVIRONMENT: "sandbox",
       APNS_TOPIC: "test.caffeinate.local",
       APNS_TEAM_ID: "TESTTEST01",

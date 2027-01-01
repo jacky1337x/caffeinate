@@ -13,6 +13,7 @@ const config = JSON.parse(readFileSync(new URL("worker.config.json", base)));
 const token = randomBytes(32).toString("hex");
 const tenant = createHash("sha256").update(token).digest("hex");
 const route = randomBytes(32).toString("hex");
+const issuer = randomBytes(32);
 const runtime = new Miniflare(
   convertV4MiniflareOptions({
     name: config.name,
@@ -24,20 +25,25 @@ const runtime = new Miniflare(
     port: 0,
     compatibilityDate: config.compatibilityDate,
     durableObjects: { RELAYS: { className: "Relay", useSQLite: true } },
-    bindings: { CAFFEINATE_RELAY_TOKEN: token },
+    ratelimits: { ISSUE_LIMIT: { namespace_id: "879201", simple: { limit: 30, period: 60 } } },
+    bindings: {
+      CAFFEINATE_RELAY_TOKEN: token,
+      HOSTED_ISSUANCE: "enabled",
+      CAFFEINATE_ISSUER_KEY: issuer.toString("hex"),
+    },
     outboundService: () => new Response(null, { status: 503 }),
   }),
 );
 
 const sockets = [];
 const wait = (socket, event) => once(socket, event, { signal: AbortSignal.timeout(5000) });
-const evict = (webSockets) =>
-  runtime.unsafeEvictDurableObject(config.name, "Relay", { name: tenant, webSockets });
+const evict = (webSockets, name = tenant) =>
+  runtime.unsafeEvictDurableObject(config.name, "Relay", { name, webSockets });
 
-async function connect() {
+async function connect(bearer = token) {
   const { port } = await runtime.ready;
   const socket = new WebSocket(`ws://127.0.0.1:${port}/v1/relay`, {
-    headers: { Authorization: "Bearer " + token },
+    headers: { Authorization: "Bearer " + bearer },
   });
   sockets.push(socket);
   await wait(socket, "open");
@@ -86,8 +92,32 @@ try {
   const disconnected = Promise.all(sockets.map((socket) => wait(socket, "close")));
   await evict("close");
   await disconnected;
+  const seed = randomBytes(32);
+  const scopedRoute = createHash("sha256").update(seed).digest("hex");
+  const scopedTenant =
+    "auto/" + createHash("sha256").update(issuer).digest("hex") + "/" + scopedRoute;
+  const { port } = await runtime.ready;
+  const response = await fetch(`http://127.0.0.1:${port}/v1/issue`, {
+    method: "POST",
+    headers: { Authorization: "Enrollment " + seed.toString("hex") },
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 200);
+  const { token: bearer } = await response.json();
+  const pending = await connect(bearer);
+  await evict("hibernate", scopedTenant);
+  const denied = control(pending);
+  pending.send(JSON.stringify({ version: 1, role: "host", route }));
+  assert.equal((await denied).code, "invalid");
+  const scopedHost = await connect(bearer);
+  const registered = control(scopedHost);
+  scopedHost.send(JSON.stringify({ version: 1, role: "host", route: scopedRoute }));
+  assert.equal((await registered).type, "registered");
+  const closed = wait(scopedHost, "close");
+  await evict("close", scopedTenant);
+  await closed;
   console.log(
-    "Relay passed workerd hibernation before join and in both directions, then forced close.",
+    "Relay passed workerd hibernation before and after registration, scoped admission and forced close.",
   );
 } finally {
   for (const socket of sockets) socket.terminate();

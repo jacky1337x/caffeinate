@@ -40,7 +40,7 @@ npm run deploy -- --dry-run --alerts
 
 可使用部署后确认生效的 `workers.dev` 地址，也可绑定自有域名。要绑定自有域名，在目标账号选择已激活的域名区域和未占用的主机名。打开目标 Worker 的 **Settings → Domains & Routes → Add → Custom Domain**，输入主机名并核对 DNS 变更。不要覆盖现有服务。已有 CNAME 的主机名不适用。等证书签发并生效后，再在设备上配置新地址。详见 [Cloudflare 自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。
 
-托管服务运营方使用独立的 `caffeinate-hosted` Worker，关闭 `workers.dev`，并显式设置 `CAFFEINATE_HOSTED_DOMAIN` 为自己管理的完整主机名。`hosted` 仅转发，`hosted-alerts` 另支持失联提醒。上面的自托管部署脚本只支持 `production` 和 `alerts`，不会使用这个域名。
+托管服务运营方使用独立的 `caffeinate-hosted` Worker，关闭 `workers.dev`，并显式设置 `CAFFEINATE_HOSTED_DOMAIN` 为自己管理的完整主机名。`hosted` 和 `hosted-alerts` 均支持配对后的自动签发，后者另支持失联提醒。上面的自托管部署脚本只支持 `production` 和 `alerts`，不会使用这个域名，也不开放签发接口。
 
 设备端填写 `wss://relay.example.com/v1/relay`，将示例域名换成实际域名。支持提醒时还要允许同一域名的 `POST /v1/watch`。中间代理需保留 WebSocket Upgrade 和 Authorization，避免登录页、重定向和敏感请求记录。更新后核对域名绑定与路由。
 
@@ -84,9 +84,11 @@ npm run build -- --mode alerts
 ./node_modules/.bin/cf deploy --prebuilt --mode alerts --secrets-file "$RELAY_SECRETS_FILE"
 ```
 
-### 更新托管服务的提醒配置
+### 更新托管服务的自动签发与提醒配置
 
-以下命令仅供托管服务运营方使用。先核对现有域名、Worker 和流量分配，准备上表六项，保持现有服务准入令牌不变。提供给 Mac 导入的 JSON 仍然只包含 `CAFFEINATE_RELAY_TOKEN`，不能包含 APNs 密钥。TestFlight 选 `production`，主题为实际签名的 iOS Bundle ID。建议在 [Apple Developer](https://developer.apple.com/help/account/keys/create-a-private-key/) 创建仅授权该主题的生产密钥。
+以下命令仅供托管服务运营方使用。先核对域名、Worker 和流量分配。保留 `CAFFEINATE_RELAY_TOKEN` 以兼容原有手动线路。在私有部署文件中增加独立的 `CAFFEINATE_ISSUER_KEY`，使用密码学安全随机源生成 32 字节并编码为 64 个小写十六进制字符。切勿复用旧令牌或将签发密钥分发给客户端。普通更新应保留此密钥。
+
+`hosted` 需要以上两项。使用 `hosted-alerts` 时还需上表五项 APNs 设置，共七项。TestFlight 选 `production`，主题为实际签名的 iOS Bundle ID。建议在 [Apple Developer](https://developer.apple.com/help/account/keys/create-a-private-key/) 创建仅授权该主题的生产密钥。
 
 ```sh
 export CAFFEINATE_HOSTED_DOMAIN=relay.example.com
@@ -95,7 +97,16 @@ npm run build -- --mode hosted-alerts
 ./node_modules/.bin/cf deploy --prebuilt --mode hosted-alerts --durable-objects-code-update-mode deferred --secrets-file "$RELAY_SECRETS_FILE"
 ```
 
-发布后用独立测试线路验证 `inspect`、订阅、首次心跳、取消和加密转发。实际送达还需在允许通知的 iPhone 上测试。切回 `hosted` 前先取消已有订阅并核对线上密钥，避免无故中断提醒。
+发布后用独立测试线路验证自动签发、续期、加密转发、`inspect`、订阅、首次心跳和取消。实际送达还需在允许通知的 iPhone 上测试。切回 `hosted` 前先取消已有订阅并核对线上密钥，避免无故中断提醒。
+
+### 自动签发的范围
+
+使用内置线路时，客户端在配对后自动获取准入令牌，无需填写运营方令牌。两端共享每对设备独有的随机登记种子。此种子与会话的路由加密密钥分开，服务只会收到前者。客户端通过 HTTPS 向 `/v1/issue` 发送空的 POST 请求，在 `Authorization` 请求头使用 `Enrollment` 方案和 64 位小写十六进制种子。不得记录这个头或完整响应。服务返回不可缓存的 JSON，含 `version`（1）、`token` 和 `expiresIn`（3600 秒）。
+
+- 服务对原始 32 字节种子取 SHA-256 得到唯一允许的路由。提醒标识为 UTF-8 文本 `caffeinate/watch/auto/v1` 拼接小写十六进制路由后取 SHA-256。两项摘要均用小写十六进制传输。服务能够关联这对设备的中继和提醒活动。
+- [签发与校验](src/admission.ts)使用 HMAC-SHA256。每次 WebSocket 升级及提醒请求检查有效期。续期沿用同一中继对象和订阅，已建立的会话不会因跨过有效期而主动断开。签发密钥轮换会使旧短期令牌无法再次准入，新请求使用新的分区，旧订阅在闹钟触发时清理。服务令牌轮换仅影响旧式手动线路。
+- 签发接口允许匿名提交随机种子，不验证设备来源。设备配对、固定身份核对与端到端加密仍由客户端负责。服务不保存种子或逐对撤销名单。若种子外泄，持有者可持续为原线路续期。应停用旧线路，撤销受影响的配对并使用新种子。
+- `ISSUE_LIMIT` 使用 [Cloudflare Rate Limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)，按来源 IP 每 60 秒 30 次，各节点独立近似计数。部署前确认命名空间 `879201` 未与账号内其他限流策略共用。超限返回 429 并建议等待 60 秒，来源地址、签发密钥或限流服务不可用时返回 503。自托管的两个模式均返回 404。
 
 ## 启用和停止提醒
 
@@ -111,9 +122,9 @@ npm run build -- --mode hosted-alerts
 
 ## 排查与数据范围
 
-- 每个准入令牌对应一个 `Relay`，最多登记 64 条路由，同时最多 144 条连接。每条路由允许一台 Mac 与一台手机。首条消息限 1 KiB 和 5 秒，二进制消息上限为 1,048,608 字节。休眠后从仍然存活的 WebSocket 附件恢复路由，实际断线后必须重新认证。服务不保存或重放业务帧。
+- 手动令牌对应一个 `Relay`，最多登记 64 条路由，同时最多 144 条连接。自动签发的每对设备限一条路由、四条连接（含正在握手的连接）。每条路由允许一台 Mac 与一台手机。首条消息限 1 KiB 和 5 秒，二进制消息上限为 1,048,608 字节。休眠后从仍然存活的 WebSocket 附件恢复路由，实际断线后必须重新认证。服务不保存或重放业务帧。
 - 401 时检查服务令牌，503 时检查连接数与服务状态。`offline` 表示 Mac 尚未登记，`busy` 表示该角色已被占用，`capacity` 表示路由已满。提醒未送达时核对双方开关、首次心跳、iOS 授权、签名环境、Bundle ID 和推送密钥。
-- 服务可观察来源地址、时间、流量大小、角色和稳定路由标识。提醒功能另用独立标识访问每对设备的 `Watch`，保存服务准入令牌的摘要、订阅 ID、APNs 设备令牌、上次心跳、到期时间及当前失联事件 ID。通知内容只有固定标题、本地化文案键和提示音，不含主机名、设备状态、任务或命令。当前配置关闭 Worker Observability，域名代理、平台和运维日志仍需由部署者检查。
+- 服务可观察来源地址、时间、流量大小、角色和稳定路由标识。提醒功能另用独立标识访问每对设备的 `Watch`，保存服务准入令牌或签发密钥的摘要、订阅 ID、APNs 设备令牌、上次心跳、到期时间及当前失联事件 ID。通知内容只有固定标题、本地化文案键和提示音，不含主机名、设备状态、任务或命令。当前配置关闭 Worker Observability，域名代理、平台和运维日志仍需由部署者检查。
 
 ## 估算用量
 

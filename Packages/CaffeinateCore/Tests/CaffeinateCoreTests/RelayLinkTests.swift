@@ -16,6 +16,28 @@ final class RelayLinkTests: XCTestCase {
         PairedPeer(id: identity.deviceId, name: "A device", identityPublicKey: identity.publicKeyData)
     }
 
+    func testAutomaticEnrollmentIsBoundToTheBuiltInServiceAndCannotBecomeABearer() throws {
+        let route = RelayConfiguration.automaticHosted()
+        XCTAssertTrue(route.isHosted && route.isAutomaticHosted && route.token.isEmpty)
+        let data = try JSONEncoder().encode(route)
+        let decoded = try JSONDecoder().decode(RelayConfiguration.self, from: data)
+        XCTAssertEqual(route, decoded)
+        let key = try XCTUnwrap(decoded.enrollment)
+        XCTAssertEqual(Set([key, decoded.route, decoded.secret, decoded.watchIdentifier]).count, 4)
+        XCTAssertNotEqual(decoded.route, RelayConfiguration.automaticHosted().route)
+        XCTAssertFalse(String(describing: route).contains(key))
+        XCTAssertThrowsError(try route.hostedSetupCode(mac: DeviceIdentity(), phone: pin(DeviceIdentity())))
+        let fields = try JSONDecoder().decode([String: String].self, from: data)
+        XCTAssertNil(fields["token"])
+        for (field, value) in [("endpoint", endpoint), ("token", token), ("enrollment", decoded.secret),
+                               ("enrollment", "invalid"), ("secret", "invalid")] {
+            var altered = fields
+            altered[field] = value
+            let bytes = try JSONEncoder().encode(altered)
+            XCTAssertThrowsError(try JSONDecoder().decode(RelayConfiguration.self, from: bytes))
+        }
+    }
+
     func testHostedSetupCodeRoundTripsOnlyTheFixedService() throws {
         let mac = DeviceIdentity(), phone = DeviceIdentity()
         let now = Date(timeIntervalSince1970: 1_800_000_000.125)

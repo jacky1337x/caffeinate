@@ -37,7 +37,15 @@ final class ContactAlerts {
         let pin: Data
         let binding: Data
 
-        static func digest(_ relay: RelayConfiguration) -> Data {
+        static func digest(_ relay: RelayConfiguration) throws -> Data {
+            if relay.isAutomaticHosted {
+                // Bind consent to the saved enrollment as well as the route
+                // secret. A short-lived access token is never part of it.
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                return Data(SHA256.hash(data: try encoder.encode(relay)))
+            }
+            // Keep existing self-hosted and legacy subscriptions valid.
             let fields = [relay.endpoint.absoluteString, relay.token, relay.secret]
             return Data(SHA256.hash(data: Data(fields.joined(separator: "\0").utf8)))
         }
@@ -73,8 +81,9 @@ final class ContactAlerts {
                 let saved = try routes.load(peer)
                 // A priority change must never move APNs consent to a different operator.
                 guard entry.pin == peer.identityPublicKey,
-                      let relay = saved.relays.first(where: {
-                          $0.enabled && entry.binding == Entry.digest($0.configuration)
+                      let relay = try saved.relays.first(where: {
+                          guard $0.enabled else { return false }
+                          return entry.binding == (try Entry.digest($0.configuration))
                       })?.configuration,
                       saved.mode == .automatic || saved.mode == .relay else {
                     try routes.storage.deleteData(for: key(peer))
@@ -191,8 +200,8 @@ final class ContactAlerts {
                     await cancelRemote(watch, id: id)
                     return
                 }
-                let entry = Entry(id: id, pin: peer.identityPublicKey, binding: Entry.digest(relay))
                 do {
+                    let entry = Entry(id: id, pin: peer.identityPublicKey, binding: try Entry.digest(relay))
                     try routes.storage.saveData(JSONEncoder().encode(entry), for: self.key(peer))
                 } catch {
                     await cancelRemote(watch, id: id)

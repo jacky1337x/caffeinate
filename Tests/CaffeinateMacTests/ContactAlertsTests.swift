@@ -139,26 +139,29 @@ struct ContactAlertsTests {
         #expect(watch.cancelled == [original.id])
     }
 
-    @Test func hostedAndSelfHostedRoutesNeverInheritEachOthersSubscriptions() async throws {
-        let mac = DeviceIdentity(), phone = trust.localIdentity()
+    @Test(arguments: [false, true])
+    func hostedAndSelfHostedRoutesNeverInheritEachOthersSubscriptions(legacy: Bool) async throws {
+        let mac = DeviceIdentity()
         let workstation = PairedPeer(id: mac.deviceId, name: "Mac", identityPublicKey: mac.publicKeyData)
-        let mobile = PairedPeer(id: phone.deviceId, name: "Phone", identityPublicKey: phone.publicKeyData)
         trust.upsertPeer(workstation)
-        let hosted = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
-                                            token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
+        if legacy {
+            let old = try RelayConfiguration(endpoint: RelayConfiguration.hostedEndpoint,
+                                             token: UUID().uuidString, secret: RelayConfiguration.generateSecret())
+            try routes.seedLegacyRelay(old, for: workstation)
+        } else {
+            try routes.installHostedRelay(.automaticHosted(), for: workstation)
+        }
         let hostedWatch = Watch()
         func open() -> ContactAlerts {
             ContactAlerts(trust: trust, routes: routes) { [watch] in $0.isHosted ? hostedWatch : watch }
         }
-        var draft = RemoteRouteDraft()
-        draft.useRelay = true
+        var draft = RemoteRouteDraft(try routes.load(workstation))
+        let hostedID = draft.relays[0].id
+        draft.addRelay()
         draft.endpoint = endpoint
         draft.token = UUID().uuidString
         draft.secret = RelayConfiguration.generateSecret()
-        let hostedID = draft.addRelay()
-        draft.relays[1].hosted = true
-        draft.relays[1].hostedSetupCode = try hosted.hostedSetupCode(mac: mac, phone: mobile)
-        let saved = try routes.save(draft, for: workstation, phone: phone)
+        let saved = try routes.save(draft, for: workstation)
         let alerts = open()
         await alerts.start { _ in "first" }
         await alerts.update(workstation, action: .enable(endpoint: endpoint))
@@ -168,7 +171,7 @@ struct ContactAlertsTests {
         // even though the hosted route comes first in its saved order.
         draft = RemoteRouteDraft(saved)
         draft.moveRelay(hostedID, by: -1)
-        let reordered = try routes.save(draft, for: workstation, phone: phone)
+        let reordered = try routes.save(draft, for: workstation)
         let upgraded = open()
         await upgraded.start { _ in "after-upgrade" }
         #expect(upgraded.subscriptionEndpoint(workstation) == endpoint)
@@ -182,7 +185,7 @@ struct ContactAlertsTests {
         #expect(upgraded.status(workstation) == .waiting)
         draft = RemoteRouteDraft(reordered)
         draft.moveRelay(hostedID, by: 1)
-        let updated = try routes.save(draft, for: workstation, phone: phone)
+        let updated = try routes.save(draft, for: workstation)
         upgraded.routeChanged(workstation, to: updated.relayForAlerts(endpoint: upgraded.subscriptionEndpoint(workstation)))
         let reopened = open()
         await reopened.start { _ in "rotated" }
@@ -192,11 +195,33 @@ struct ContactAlertsTests {
         await reopened.update(workstation, action: .check)
         #expect(reopened.status(workstation) == .active)
         draft.relays[1].enabled = false
-        let disabled = try routes.save(draft, for: workstation, phone: phone)
+        let disabled = try routes.save(draft, for: workstation)
         reopened.routeChanged(workstation, to: disabled.relayForAlerts(endpoint: reopened.subscriptionEndpoint(workstation)))
         for _ in 0..<100 where hostedWatch.cancelled.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         #expect(hostedWatch.cancelled == [subscription.id] && watch.cancelled == [original.id])
         #expect(open().status(workstation) == nil && watch.subscribeCalls == 1)
+    }
+
+    @Test func newEnrollmentCannotInheritAPushSubscriptionWithTheSameRouteSecret() async throws {
+        trust.upsertPeer(peer)
+        let original = RelayConfiguration.automaticHosted()
+        try routes.installHostedRelay(original, for: peer)
+        let alerts = launch()
+        await alerts.start { _ in "first" }
+        await alerts.update(peer, action: .enable(endpoint: RelayConfiguration.hostedEndpoint))
+        try #require(alerts.status(peer) == .waiting)
+
+        // Model an interrupted replacement before the previous consent record was cleared.
+        let decoder = JSONDecoder()
+        var fields = try decoder.decode([String: String].self, from: JSONEncoder().encode(original))
+        fields["enrollment"] = RelayConfiguration.generateSecret()
+        let changed = try decoder.decode(RelayConfiguration.self, from: JSONEncoder().encode(fields))
+        try routes.remove(peer)
+        try routes.installHostedRelay(changed, for: peer)
+        let reopened = launch()
+        #expect(reopened.status(peer) == nil)
+        await reopened.start { _ in Issue.record("Unexpected token refresh"); return "" }
+        #expect(watch.refreshCalls == 0)
     }
 
     @Test func pinRevokedDuringPermissionPromptPreventsSubscription() async throws {

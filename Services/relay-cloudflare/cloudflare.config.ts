@@ -25,6 +25,16 @@ export default defineConfig(({ mode }) => {
         WATCHES: bindings.durableObject({ worker: name, exportName: "Watch" }),
         CONTACT_ALERTS: bindings.text(alerts ? "enabled" : "disabled"),
         CAFFEINATE_RELAY_TOKEN: bindings.secret(),
+        ...(hosted
+          ? {
+              HOSTED_ISSUANCE: bindings.text("enabled"),
+              CAFFEINATE_ISSUER_KEY: bindings.secret(),
+              ISSUE_LIMIT: bindings.rateLimit({
+                namespace: "879201",
+                simple: { limit: 30, period: 60 },
+              }),
+            }
+          : {}),
         ...(alerts
           ? {
               APNS_ENVIRONMENT: bindings.secret(),
