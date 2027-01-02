@@ -247,32 +247,24 @@ struct ServiceDashboardView: View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(spacing: 12) {
-                    Toggle(String(localized: "Open at login"), isOn: Binding(
-                        get: { startup.status == .enabled || startup.status == .needsApproval },
-                        set: { enabled in Task { await startup.setLogin(enabled) } }
-                    ))
-                    .disabled(startup.changing || startup.status == nil || startup.status == .unavailable)
+                    LoginItemControls(settings: startup)
                     Divider()
                     Toggle(String(localized: "Show menu bar icon"), isOn: Binding(
                         get: { startup.showsIcon },
                         set: { if $0 { startup.setIconVisible(true) } else { confirmingHide = true } }
                     ))
-                    HStack { Spacer()
-                    Button(String(localized: "Login Items…")) { startup.showLoginItems() }
-                        .controlSize(.small)
-                    }
                 }
                 .toggleStyle(MacPreferenceSwitch())
-                if let problem = startup.problem { warning(problem) }
-                if let problem = startup.service.problem, problem != client.problem { warning(problem) }
-                if startup.status == .needsApproval || startup.service.status == .needsApproval {
-                    warning(String(localized: "Waiting for approval in Login Items."))
-                } else if startup.status == .unavailable || startup.service.status == .unavailable {
-                    warning(String(localized: "This copy of Caffeinate is unavailable to Login Items."))
-                }
                 Divider()
+                if let problem = startup.service.problem, problem != client.problem { warning(problem) }
+                if startup.service.status == .needsApproval {
+                    warning(String(localized: "Allow the background service in Login Items."))
+                }
+                if startup.service.status == .unavailable {
+                    warning(String(localized: "The background service is unavailable. Check Login Items."))
+                }
                 HStack(spacing: 14) {
-                    Text(String(localized: "To pair devices or change advanced settings, disable the service and reopen Caffeinate."))
+                    Text(String(localized: "To pair devices, set up relays or edit rules, disable the service and reopen Caffeinate for the full dashboard."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button(String(localized: "Disable Background Service…")) { confirmingDisable = true }
@@ -286,7 +278,7 @@ struct ServiceDashboardView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(client.connected
-                ? String(localized: "Closing the interface leaves the service running. Quitting stops protection and ends the timer.")
+                ? String(localized: "“Close Interface Only” keeps protection, timers and iPhone controls running. “Quit Caffeinate” stops all three.")
                 : String(localized: "Quitting checks for pending sleep changes and ends any remaining timer."))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {

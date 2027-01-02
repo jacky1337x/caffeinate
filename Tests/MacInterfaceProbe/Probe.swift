@@ -27,9 +27,12 @@ struct MacInterfaceProbe {
         let defaults = UserDefaults.standard
         defer { defaults.removePersistentDomain(forName: domain) }
         let service = ServiceRegistration(defaults: defaults, read: { .off }, change: { _ in })
-        let startup = StartupSettings(defaults: defaults, service: service, read: { .off }, change: { _ in }, openSettings: {})
+        let startup = StartupSettings(defaults: defaults, service: service,
+                                      read: { StartupSettings.loginStatus(.notFound) },
+                                      change: { _ in }, openSettings: {})
         startup.changeService = { _ in }
         startup.refresh()
+        precondition(startup.canChangeLogin && !startup.loginRequested)
         service.refresh()
         let language = Bundle.main.preferredLocalizations.first!
         if language == "en" {

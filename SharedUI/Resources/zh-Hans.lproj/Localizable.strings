@@ -35,7 +35,7 @@
 "Administrator strategies require the full dashboard." = "需要管理员授权的策略请在完整控制台中设置。";
 "After the timer: %@" = "计时结束后：%@";
 "After three minutes without a heartbeat, the relay can send this notification." = "中继连续三分钟未收到心跳时，可发送以下通知。";
-"After you reopen Caffeinate, you can close the interface while protection and device connections continue. Pair devices and finish advanced setup first." = "重新打开 Caffeinate 后，可仅关闭界面，保留防休眠保护和设备连接。请先完成设备配对和高级设置。";
+"When you close the window, the app keeps protection, timers and iPhone controls running." = "关闭窗口后，主应用继续运行，防休眠、定时和 iPhone 远程控制都保留。";
 "Alert cleared" = "告警已解除";
 "Alert subscription" = "失联提醒订阅";
 "Alerts Only" = "仅看告警";
@@ -59,7 +59,7 @@
 "Any" = "不限";
 "App launch" = "应用启动";
 "Apply" = "应用";
-"Approve the background service in Login Items, then quit and reopen Caffeinate." = "请在「登录项」中批准后台服务，然后退出并重新打开 Caffeinate。";
+"Approve the service in Login Items, then quit and reopen Caffeinate. Quitting ends the current timer." = "请先在「登录项」中允许后台服务，再退出并重新打开 Caffeinate。退出会结束当前定时。";
 "Arrange for This Session" = "仅调整本次排列";
 "Arrangement" = "排列方式";
 "Authentication failed" = "认证失败";
@@ -127,8 +127,8 @@
 "Close" = "关闭";
 "Close Interface Only" = "仅关闭界面";
 "Closed" = "已合盖";
-"Closing the dashboard keeps protection and device connections running. Open Caffeinate from Finder to return." = "关闭控制台后，防休眠和设备连接仍会继续运行。在访达中重新打开 Caffeinate 即可返回控制台。";
-"Closing the interface leaves the service running. Quitting stops protection and ends the timer." = "仅关闭界面后，服务会继续运行。退出 Caffeinate 会停止防休眠保护并结束定时。";
+"If you hide the icon, reopen Caffeinate from Finder or Spotlight." = "隐藏图标后，可从访达或聚焦搜索重新打开 Caffeinate。";
+"“Close Interface Only” keeps protection, timers and iPhone controls running. “Quit Caffeinate” stops all three." = "「仅关闭界面」保留防休眠、定时和 iPhone 远程控制。「退出 Caffeinate」会停止这三项功能。";
 "Compare against the current or last accepted file" = "与当前或上次通过校验的配置比较";
 "Configuration & CLI" = "配置与命令行";
 "Connect" = "连接";
@@ -532,12 +532,12 @@
 "Quick Timer" = "快速定时";
 "Quit Caffeinate" = "退出 Caffeinate";
 "Quitting checks for pending sleep changes and ends any remaining timer." = "退出时会检查并恢复待处理的休眠设置，同时结束尚未到期的定时。";
-"Quitting stops all services and ends the current timer." = "退出会停止所有服务并结束当前定时。";
+"Quitting stops keep-awake protection, ends timers and disconnects devices." = "退出会停止防休眠、结束定时并断开设备连接。";
 "Read live Mac power, display, timer and lock status." = "查询 Mac 当前的电源、显示器、计时和锁屏状态。";
 "Read supported power and virtual-display preferences and their revision." = "读取支持的电源和虚拟屏偏好及配置修订号。";
 "Read the local monitoring summary" = "读取本机监控摘要";
 "Ready" = "待连接";
-"Ready for the next launch. Quit and reopen Caffeinate to switch. Quitting ends the current timer." = "下次启动时生效。退出并重新打开 Caffeinate 即可切换。退出会结束当前定时。";
+"Quit and reopen Caffeinate to switch to the service. Quitting ends the current timer." = "选择「退出 Caffeinate」并重新打开后才会切换。退出会结束当前定时。";
 "Recent Events" = "最近事件";
 "Reconnect" = "重新连接";
 "Reconnecting to relay…" = "正在重新连接中继…";
@@ -637,7 +637,7 @@
 "Sleep settings could not be restored. The service is still running. Retry before quitting." = "无法恢复休眠设置，后台服务仍在运行。请重试后再退出。";
 "Sleep settings still need to be restored. Retry before quitting." = "休眠设置尚未恢复。请重试后再退出。";
 "Source" = "来源";
-"Start Caffeinate manually after signing in." = "登录后手动打开 Caffeinate。";
+"To start Caffeinate when you sign in, turn on just this switch." = "如果只想登录后自动运行 Caffeinate，打开这一项就够了。";
 "Start Service" = "启动服务";
 "Start a temporary keep-awake timer for a positive number of minutes." = "启动临时防休眠计时，分钟数须为正整数。";
 "Start with a preset" = "从预设开始";
@@ -645,7 +645,7 @@
 "Started" = "已开始";
 "Starting" = "启动中";
 "Starting…" = "启动中…";
-"Starts in the background when you sign in." = "登录后在后台运行。";
+"Caffeinate starts at login whether the separate service is on or off." = "登录后会自动运行 Caffeinate，不受独立后台服务开关影响。";
 "Status sync" = "状态同步";
 "Stop accepting task reports?" = "停止接收任务报告？";
 "Stopped" = "已停止";
@@ -693,6 +693,7 @@
 "The saved changes will apply on the next mount." = "已保存的修改将在下次挂载时生效。";
 "The saved relay receives this iPhone’s push token, a subscription ID and heartbeat times. Enable heartbeats separately on your Mac." = "已保存的中继将收到这台 iPhone 的推送令牌、订阅 ID 和心跳时间。请在 Mac 上单独启用心跳。";
 "The service couldn’t apply this change. Check the current status." = "后台服务未能应用这项更改，请检查当前状态。";
+"The background service is unavailable. Check Login Items." = "后台服务不可用，请检查系统「登录项」。";
 "The service is unavailable. This app is managing protection locally." = "后台服务不可用，当前由主应用管理防休眠保护。";
 "The status shows whether the virtual display is online. Sleep with the lid closed depends on your Mac and macOS." = "挂载状态反映虚拟屏是否在线。合盖休眠行为取决于设备与系统。";
 "The work display did not come online." = "工作屏未能上线。";
@@ -716,7 +717,7 @@
 "Time Remaining" = "定时剩余";
 "Timed out" = "超时";
 "Timer" = "定时";
-"To pair devices or change advanced settings, disable the service and reopen Caffeinate." = "如需配对设备或更改高级设置，请停用后台服务并重新打开 Caffeinate。";
+"To pair devices, set up relays or edit rules, disable the service and reopen Caffeinate for the full dashboard." = "如需配对设备、配置中继或编辑规则，请停用后台服务并重新打开 Caffeinate，回到完整控制台。";
 "Transfer this secret privately to the paired phone before saving. It will not be shown again. Replacing a route disconnects its previous channel." = "请在保存前通过安全方式将密钥传给已配对的手机。保存后无法再次查看。替换线路会断开原有连接。";
 "Trusted Macs" = "已信任的 Mac";
 "Trusted iOS Devices" = "已信任的 iOS 设备";
@@ -779,7 +780,7 @@
 "Virtual display unavailable. Check your display settings and try again." = "保活屏未挂载。请检查显示器设置后重试。";
 "Waiting" = "等待条件满足";
 "Waiting for Input" = "等待输入";
-"Waiting for approval in Login Items." = "等待在系统「登录项」中批准。";
+"Allow Caffeinate in Login Items to start it when you sign in." = "请在系统「登录项」中允许 Caffeinate 登录时启动。";
 "Waiting for input" = "等待输入";
 "Waiting for macOS…" = "等待系统确认…";
 "Waiting to reconnect…" = "正在等待重新连接…";
@@ -803,3 +804,9 @@
 "Control" = "控制";
 "View Mac performance" = "查看 Mac 性能";
 "On your Mac, open Monitoring, click Options, then enable these settings." = "在 Mac 的「监控」中点按「选项」，开启以下两项。";
+"Allow the background service in Login Items." = "请在系统「登录项」中允许后台服务。";
+"Off (default)" = "关闭（默认）";
+"When on" = "开启后";
+"Limitations" = "功能限制";
+"Choose “Close Interface Only” to quit the app’s interface. A separate service keeps those features running." = "选择「仅关闭界面」可退出界面程序，由独立服务继续防休眠、计时并响应 iPhone 指令。";
+"The menu bar opens a compact dashboard. Pairing, relay settings and rule editing require the full dashboard." = "菜单栏改为打开精简控制台。配对、设置中继和编辑规则需切回完整版。";

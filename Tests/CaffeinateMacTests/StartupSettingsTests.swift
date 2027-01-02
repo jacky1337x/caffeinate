@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 import Testing
 
 @MainActor
@@ -6,6 +7,56 @@ struct StartupSettingsTests {
     private let domain = "caffeinate.startup.test." + UUID().uuidString
     private var defaults: UserDefaults { UserDefaults(suiteName: domain)! }
     private func cleanup() { defaults.removePersistentDomain(forName: domain) }
+
+    @Test func firstLoginRegistrationCanStartFromNotFoundWithoutChangingTheService() async {
+        defer { cleanup() }
+        var actual = SMAppService.Status.notFound
+        var changes: [Bool] = []
+        let service = ServiceRegistration(defaults: defaults, read: { .unavailable }, change: { _ in
+            Issue.record("Login must not change the background service")
+        })
+        service.refresh()
+        let settings = StartupSettings(defaults: defaults, service: service,
+            read: { StartupSettings.loginStatus(actual) }, change: { enabled in
+                changes.append(enabled)
+                actual = enabled ? .enabled : .notRegistered
+            })
+        #expect(!settings.canChangeLogin)
+        settings.refresh()
+        #expect(settings.canChangeLogin && !settings.loginRequested && settings.problem == nil)
+        await settings.setLogin(false)
+        #expect(changes.isEmpty)
+        await settings.setLogin(true)
+        #expect(settings.loginRequested && settings.status == .enabled && settings.problem == nil)
+        await settings.setLogin(false)
+        #expect(settings.status == .off && settings.problem == nil)
+        #expect(changes == [true, false] && service.status == .unavailable && service.selection == nil)
+    }
+
+    @Test func missingLoginItemCanRetryAfterFailureAndStillNeedsSystemApproval() async {
+        defer { cleanup() }
+        var actual = SMAppService.Status.notFound
+        var attempts = 0
+        let settings = StartupSettings(defaults: defaults,
+            read: { StartupSettings.loginStatus(actual) }, change: { _ in
+                attempts += 1
+                if attempts == 2 { actual = .requiresApproval }
+                throw NSError(domain: "private-details", code: 1)
+            })
+        await settings.setLogin(true)
+        #expect(settings.canChangeLogin && !settings.loginRequested && settings.problem != nil)
+        #expect(settings.problem?.contains("private-details") == false)
+        await settings.setLogin(true)
+        #expect(settings.status == .needsApproval && settings.loginRequested && settings.problem == nil)
+        actual = .enabled
+        settings.refresh()
+        #expect(settings.status == .enabled && attempts == 2)
+        await settings.setLogin(false)
+        #expect(settings.loginRequested && settings.problem != nil)
+        actual = .notRegistered
+        settings.refresh()
+        #expect(!settings.loginRequested && settings.problem == nil)
+    }
 
     @Test func registrationFollowsSystemStatusAndExternalChanges() async {
         defer { cleanup() }

@@ -35,7 +35,7 @@
 "Administrator strategies require the full dashboard." = "Administrator strategies require the full dashboard.";
 "After the timer: %@" = "After the timer: %@";
 "After three minutes without a heartbeat, the relay can send this notification." = "After three minutes without a heartbeat, the relay can send this notification.";
-"After you reopen Caffeinate, you can close the interface while protection and device connections continue. Pair devices and finish advanced setup first." = "After you reopen Caffeinate, you can close the interface while protection and device connections continue. Pair devices and finish advanced setup first.";
+"When you close the window, the app keeps protection, timers and iPhone controls running." = "When you close the window, the app keeps protection, timers and iPhone controls running.";
 "Alert cleared" = "Alert cleared";
 "Alert subscription" = "Alert subscription";
 "Alerts Only" = "Alerts Only";
@@ -59,7 +59,7 @@
 "Any" = "Any";
 "App launch" = "App launch";
 "Apply" = "Apply";
-"Approve the background service in Login Items, then quit and reopen Caffeinate." = "Approve the background service in Login Items, then quit and reopen Caffeinate.";
+"Approve the service in Login Items, then quit and reopen Caffeinate. Quitting ends the current timer." = "Approve the service in Login Items, then quit and reopen Caffeinate. Quitting ends the current timer.";
 "Arrange for This Session" = "Arrange for This Session";
 "Arrangement" = "Arrangement";
 "Authentication failed" = "Authentication failed";
@@ -127,8 +127,8 @@
 "Close" = "Close";
 "Close Interface Only" = "Close Interface Only";
 "Closed" = "Closed";
-"Closing the dashboard keeps protection and device connections running. Open Caffeinate from Finder to return." = "Closing the dashboard keeps protection and device connections running. Open Caffeinate from Finder to return.";
-"Closing the interface leaves the service running. Quitting stops protection and ends the timer." = "Closing the interface leaves the service running. Quitting stops protection and ends the timer.";
+"If you hide the icon, reopen Caffeinate from Finder or Spotlight." = "If you hide the icon, reopen Caffeinate from Finder or Spotlight.";
+"“Close Interface Only” keeps protection, timers and iPhone controls running. “Quit Caffeinate” stops all three." = "“Close Interface Only” keeps protection, timers and iPhone controls running. “Quit Caffeinate” stops all three.";
 "Compare against the current or last accepted file" = "Compare against the current or last accepted file";
 "Configuration & CLI" = "Configuration & CLI";
 "Connect" = "Connect";
@@ -532,12 +532,12 @@
 "Quick Timer" = "Quick Timer";
 "Quit Caffeinate" = "Quit Caffeinate";
 "Quitting checks for pending sleep changes and ends any remaining timer." = "Quitting checks for pending sleep changes and ends any remaining timer.";
-"Quitting stops all services and ends the current timer." = "Quitting stops all services and ends the current timer.";
+"Quitting stops keep-awake protection, ends timers and disconnects devices." = "Quitting stops keep-awake protection, ends timers and disconnects devices.";
 "Read live Mac power, display, timer and lock status." = "Read live Mac power, display, timer and lock status.";
 "Read supported power and virtual-display preferences and their revision." = "Read supported power and virtual-display preferences and their revision.";
 "Read the local monitoring summary" = "Read the local monitoring summary";
 "Ready" = "Ready";
-"Ready for the next launch. Quit and reopen Caffeinate to switch. Quitting ends the current timer." = "Ready for the next launch. Quit and reopen Caffeinate to switch. Quitting ends the current timer.";
+"Quit and reopen Caffeinate to switch to the service. Quitting ends the current timer." = "Quit and reopen Caffeinate to switch to the service. Quitting ends the current timer.";
 "Recent Events" = "Recent Events";
 "Reconnect" = "Reconnect";
 "Reconnecting to relay…" = "Reconnecting to relay…";
@@ -637,7 +637,7 @@
 "Sleep settings could not be restored. The service is still running. Retry before quitting." = "Sleep settings could not be restored. The service is still running. Retry before quitting.";
 "Sleep settings still need to be restored. Retry before quitting." = "Sleep settings still need to be restored. Retry before quitting.";
 "Source" = "Source";
-"Start Caffeinate manually after signing in." = "Start Caffeinate manually after signing in.";
+"To start Caffeinate when you sign in, turn on just this switch." = "To start Caffeinate when you sign in, turn on just this switch.";
 "Start Service" = "Start Service";
 "Start a temporary keep-awake timer for a positive number of minutes." = "Start a temporary keep-awake timer for a positive number of minutes.";
 "Start with a preset" = "Start with a preset";
@@ -645,7 +645,7 @@
 "Started" = "Started";
 "Starting" = "Starting";
 "Starting…" = "Starting…";
-"Starts in the background when you sign in." = "Starts in the background when you sign in.";
+"Caffeinate starts at login whether the separate service is on or off." = "Caffeinate starts at login whether the separate service is on or off.";
 "Status sync" = "Status sync";
 "Stop accepting task reports?" = "Stop accepting task reports?";
 "Stopped" = "Stopped";
@@ -693,6 +693,7 @@
 "The saved changes will apply on the next mount." = "The saved changes will apply on the next mount.";
 "The saved relay receives this iPhone’s push token, a subscription ID and heartbeat times. Enable heartbeats separately on your Mac." = "The saved relay receives this iPhone’s push token, a subscription ID and heartbeat times. Enable heartbeats separately on your Mac.";
 "The service couldn’t apply this change. Check the current status." = "The service couldn’t apply this change. Check the current status.";
+"The background service is unavailable. Check Login Items." = "The background service is unavailable. Check Login Items.";
 "The service is unavailable. This app is managing protection locally." = "The service is unavailable. This app is managing protection locally.";
 "The status shows whether the virtual display is online. Sleep with the lid closed depends on your Mac and macOS." = "The status shows whether the virtual display is online. Sleep with the lid closed depends on your Mac and macOS.";
 "The work display did not come online." = "The work display did not come online.";
@@ -716,7 +717,7 @@
 "Time Remaining" = "Time Remaining";
 "Timed out" = "Timed out";
 "Timer" = "Timer";
-"To pair devices or change advanced settings, disable the service and reopen Caffeinate." = "To pair devices or change advanced settings, disable the service and reopen Caffeinate.";
+"To pair devices, set up relays or edit rules, disable the service and reopen Caffeinate for the full dashboard." = "To pair devices, set up relays or edit rules, disable the service and reopen Caffeinate for the full dashboard.";
 "Transfer this secret privately to the paired phone before saving. It will not be shown again. Replacing a route disconnects its previous channel." = "Transfer this secret privately to the paired phone before saving. It will not be shown again. Replacing a route disconnects its previous channel.";
 "Trusted Macs" = "Trusted Macs";
 "Trusted iOS Devices" = "Trusted iOS Devices";
@@ -779,7 +780,7 @@
 "Virtual display unavailable. Check your display settings and try again." = "Virtual display unavailable. Check your display settings and try again.";
 "Waiting" = "Waiting";
 "Waiting for Input" = "Waiting for Input";
-"Waiting for approval in Login Items." = "Waiting for approval in Login Items.";
+"Allow Caffeinate in Login Items to start it when you sign in." = "Allow Caffeinate in Login Items to start it when you sign in.";
 "Waiting for input" = "Waiting for input";
 "Waiting for macOS…" = "Waiting for macOS…";
 "Waiting to reconnect…" = "Waiting to reconnect…";
@@ -803,3 +804,9 @@
 "Control" = "Control";
 "View Mac performance" = "View Mac performance";
 "On your Mac, open Monitoring, click Options, then enable these settings." = "On your Mac, open Monitoring, click Options, then enable these settings.";
+"Allow the background service in Login Items." = "Allow the background service in Login Items.";
+"Off (default)" = "Off (default)";
+"When on" = "When on";
+"Limitations" = "Limitations";
+"Choose “Close Interface Only” to quit the app’s interface. A separate service keeps those features running." = "Choose “Close Interface Only” to quit the app’s interface. A separate service keeps those features running.";
+"The menu bar opens a compact dashboard. Pairing, relay settings and rule editing require the full dashboard." = "The menu bar opens a compact dashboard. Pairing, relay settings and rule editing require the full dashboard.";

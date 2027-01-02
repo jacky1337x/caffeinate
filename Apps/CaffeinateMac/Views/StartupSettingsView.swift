@@ -8,33 +8,7 @@ struct StartupSettingsView: View {
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 12) {
-                Toggle(String(localized: "Open at login"), isOn: Binding(
-                    get: { settings.status == .enabled || settings.status == .needsApproval },
-                    set: { value in Task { await settings.setLogin(value) } }
-                ))
-                .disabled(settings.changing || settings.status == nil || settings.status == .unavailable)
-                HStack {
-                    Group {
-                        if settings.changing {
-                            Text(String(localized: "Updating login item…"))
-                        } else {
-                            switch settings.status {
-                            case .enabled: Text(String(localized: "Starts in the background when you sign in."))
-                            case .needsApproval: MacNoticeLabel(String(localized: "Waiting for approval in Login Items."))
-                            case .unavailable: Text(String(localized: "This copy of Caffeinate is unavailable to Login Items."))
-                            case .off: Text(String(localized: "Start Caffeinate manually after signing in."))
-                            case nil: Text(String(localized: "Checking login item…"))
-                            }
-                        }
-                    }
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button(String(localized: "Login Items…")) { settings.showLoginItems() }
-                        .controlSize(.small)
-                }
-                if let problem = settings.problem {
-                    MacNoticeLabel(problem, tint: CaffeinateTheme.lockCrimson).font(.caption)
-                }
+                LoginItemControls(settings: settings)
                 Divider()
                 if let change = settings.changeService {
                     serviceControls(settings.service, change: change)
@@ -44,10 +18,10 @@ struct StartupSettingsView: View {
                     get: { settings.showsIcon },
                     set: { if $0 { settings.setIconVisible(true) } else { confirmingHide = true } }
                 ))
-                Text(String(localized: "Closing the dashboard keeps protection and device connections running. Open Caffeinate from Finder to return."))
+                Text(String(localized: "If you hide the icon, reopen Caffeinate from Finder or Spotlight."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Text(String(localized: "Quitting stops all services and ends the current timer."))
+                    Text(String(localized: "Quitting stops keep-awake protection, ends timers and disconnects devices."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button(String(localized: "Quit Caffeinate")) { SessionTermination.request() }
@@ -77,19 +51,86 @@ struct StartupSettingsView: View {
             set: { enabled in Task { await change(enabled) } }
         ))
         .disabled(service.changing || service.status == nil || service.status == .unavailable && service.selection == nil)
+        Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 7) {
+            explanation(String(localized: "Off (default)"),
+                        String(localized: "When you close the window, the app keeps protection, timers and iPhone controls running."))
+            explanation(String(localized: "When on"),
+                        String(localized: "Choose “Close Interface Only” to quit the app’s interface. A separate service keeps those features running."))
+            explanation(String(localized: "Limitations"),
+                        String(localized: "The menu bar opens a compact dashboard. Pairing, relay settings and rule editing require the full dashboard."))
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+
         Group {
             if let problem = service.problem {
                 MacNoticeLabel(problem, tint: CaffeinateTheme.lockCrimson)
             } else if service.status == .needsApproval {
-                MacNoticeLabel(String(localized: "Approve the background service in Login Items, then quit and reopen Caffeinate."))
+                MacNoticeLabel(String(localized: "Approve the service in Login Items, then quit and reopen Caffeinate. Quitting ends the current timer."))
             } else if service.activeSelection != nil {
-                Text(String(localized: "Ready for the next launch. Quit and reopen Caffeinate to switch. Quitting ends the current timer."))
+                Text(String(localized: "Quit and reopen Caffeinate to switch to the service. Quitting ends the current timer."))
             } else if service.status == .unavailable || service.selection != nil {
-                Text(String(localized: "The service is unavailable. This app is managing protection locally."))
-            } else {
-                Text(String(localized: "After you reopen Caffeinate, you can close the interface while protection and device connections continue. Pair devices and finish advanced setup first."))
+                MacNoticeLabel(String(localized: "The service is unavailable. This app is managing protection locally."))
             }
         }
-        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func explanation(_ title: String, _ detail: String) -> some View {
+        GridRow {
+            Text(title).fontWeight(.semibold).fixedSize()
+            Text(detail)
+                .foregroundStyle(.primary.opacity(0.8))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Login is a separate preference in both the full and compact dashboards.
+struct LoginItemControls: View {
+    let settings: StartupSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(String(localized: "Open at login"), isOn: Binding(
+                get: { settings.loginRequested },
+                set: { value in Task { await settings.setLogin(value) } }
+            ))
+            .disabled(!settings.canChangeLogin)
+            HStack(spacing: 12) {
+                status
+                    .foregroundStyle(.primary.opacity(0.8))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(String(localized: "Login Items…")) { settings.showLoginItems() }
+                    .controlSize(.small)
+                    .fixedSize()
+            }
+            .font(.callout)
+            if let problem = settings.problem {
+                MacNoticeLabel(problem, tint: CaffeinateTheme.lockCrimson).font(.callout)
+            }
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        if settings.changing {
+            Text(String(localized: "Updating login item…"))
+        } else {
+            switch settings.status {
+            case .enabled:
+                Text(String(localized: "Caffeinate starts at login whether the separate service is on or off."))
+            case .needsApproval:
+                MacNoticeLabel(String(localized: "Allow Caffeinate in Login Items to start it when you sign in."))
+            case .unavailable:
+                Text(String(localized: "This copy of Caffeinate is unavailable to Login Items."))
+            case .off, .notFound:
+                Text(String(localized: "To start Caffeinate when you sign in, turn on just this switch."))
+            case nil:
+                Text(String(localized: "Checking login item…"))
+            }
+        }
     }
 }
